@@ -325,6 +325,9 @@ async def _build_task_prompt(task: ScheduledTask, user: User, db) -> str:
 
     parts.append("")
     parts.append("重要: 不要使用训练数据中的旧信息, 必须通过工具获取最新实时数据。")
+    parts.append("通知规则: **不要自己发送邮件/通知**, 也不要调用 send_trading_signal_notification。"
+                 "平台会自动把你的最终结果邮件发送给用户 (已配置好收件人)。你只需产出报告正文即可; "
+                 "任务里'发送提醒通知'等措辞由平台负责, 你无需处理, 更不要在报告里编造收件邮箱或声称发信失败。")
     parts.append("")
     parts.append(task.prompt)
 

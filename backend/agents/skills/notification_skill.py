@@ -55,23 +55,14 @@ def send_trading_signal_notification(
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
 
-    # 邮件通知 - 使用 AWS SES (与平台其它通知一致; SNS 已弃用, Runtime 无 SNS 权限)
-    if "email" in notification_channels and recipient_email:
-        try:
-            import boto3
-            ses = boto3.client("ses", region_name=settings.AWS_REGION)
-            # SES 沙箱: 发件人用已验证的收件人地址 (与定期任务通知同一约定)
-            ses.send_email(
-                Source=recipient_email,
-                Destination={"ToAddresses": [recipient_email]},
-                Message={
-                    "Subject": {"Data": subject[:100], "Charset": "UTF-8"},
-                    "Body": {"Text": {"Data": body, "Charset": "UTF-8"}},
-                },
-            )
-            results["email"] = {"status": "sent", "to": recipient_email, "via": "SES"}
-        except Exception as e:
-            results["email"] = {"status": "failed", "error": str(e)[:150]}
+    # 邮件通知: 平台统一负责发送 (定期任务由 scheduler 用 SES 发给已配置的验证邮箱)。
+    # Agent 不应自行发信 —— 它拿到的收件地址往往是用户资料里的占位邮箱 (未在 SES 验证),
+    # 强发会失败并把"未验证"错误写进报告。这里做成安全占位: 只回执, 不实际调用 SES。
+    if "email" in notification_channels:
+        results["email"] = {
+            "status": "deferred",
+            "note": "邮件由平台统一发送给已配置的通知邮箱, Agent 无需也不要自行发信。",
+        }
 
     # 推送通知(记录到Redis队列，前端WebSocket消费)
     if "push" in notification_channels:
