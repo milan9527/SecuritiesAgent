@@ -15,12 +15,21 @@ from typing import Optional
 # ═══════════════════════════════════════════════════════
 
 def _normalize_code(stock_code: str) -> str:
-    """标准化股票代码，自动添加市场前缀"""
-    if stock_code.startswith(("sh", "sz")):
-        return stock_code
-    if stock_code.startswith(("6", "9")):
-        return f"sh{stock_code}"
-    return f"sz{stock_code}"
+    """标准化股票代码，自动添加市场前缀 (A股 sh/sz, 港股 hk)。"""
+    code = (stock_code or "").strip()
+    low = code.lower()
+    # 港股: 形如 09923.HK / 9923.HK / hk09923 / HK9923 → 腾讯格式 hk + 5位数字
+    if low.endswith(".hk") or low.startswith("hk"):
+        digits = "".join(ch for ch in code if ch.isdigit())
+        if digits:
+            return f"hk{digits.zfill(5)}"
+        return code
+    if low.startswith(("sh", "sz")):
+        return low
+    # A股: 6/9 开头沪市, 其余深市 (纯数字代码)
+    if code.startswith(("6", "9")):
+        return f"sh{code}"
+    return f"sz{code}"
 
 
 def _parse_tencent_fields(fields: list[str], code: str = "") -> dict:

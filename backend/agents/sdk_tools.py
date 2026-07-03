@@ -324,6 +324,7 @@ async def save_quant_strategy(args: dict[str, Any]) -> dict[str, Any]:
 @tool("add_to_watchlist",
       "把一只股票加入用户自选股的【AI管理】子集 (source=ai)。pool_type: 'analysis'=分析股票池(默认), "
       "'trading'=实际交易股票。为用户选股/推荐值得关注的标的→analysis。附理由/目标价/止损价。"
+      "只支持 A 股 (沪深, 6位代码); 不要加港股/美股等 (会被拒绝)。"
       "注意: 你只能管理 AI 子集; 用户人工添加的股票 (manual) 不受影响、你也看不到/动不了。",
       {"stock_code": str, "stock_name": str, "added_reason": str,
        "target_price": float, "stop_loss_price": float, "pool_type": str})

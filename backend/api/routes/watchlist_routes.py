@@ -34,6 +34,15 @@ def _norm_pool(p: str) -> str:
     return p if p in _WL_POOLS else "analysis"
 
 
+def _is_a_share(code: str) -> bool:
+    """仅接受 A 股代码 (sh/sz 前缀或 6 位纯数字)。港股(.HK/hk)/美股等一律拒绝。"""
+    c = (code or "").strip().lower()
+    if ".hk" in c or c.startswith("hk") or "." in c:
+        return False
+    digits = c[2:] if c.startswith(("sh", "sz")) else c
+    return digits.isdigit() and len(digits) == 6
+
+
 class AddItemRequest(BaseModel):
     stock_code: str
     stock_name: str = ""
@@ -211,6 +220,10 @@ async def internal_add_stock(req: _InternalAddItem, db: AsyncSession = Depends(g
     """Agent 调用: 把选出的股票加入用户自选股池, **只管理 source=ai 的项** (幂等更新)。
     人工添加的 (source=manual) 一律不碰。"""
     user = await resolve_internal_actor(req.token, req.actor_id, db)
+    # 只做 A 股: 拒绝港股/美股等 (Agent 不得把非 A 股加入自选)
+    if not _is_a_share(req.stock_code):
+        return {"status": "rejected", "stock_code": req.stock_code,
+                "note": "仅支持 A 股, 已拒绝非 A 股标的 (如港股/美股)"}
     wl = await _get_or_create_default_watchlist(user, db)
     pool = _norm_pool(req.pool_type)
 
