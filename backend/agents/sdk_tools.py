@@ -241,7 +241,7 @@ async def calculate_performance_metrics(args: dict[str, Any]) -> dict[str, Any]:
 # ═══════════════════════════════════════════════════════
 # 通知 (notification)
 # ═══════════════════════════════════════════════════════
-@tool("send_trading_signal_notification", "发送交易信号通知(SNS邮件/推送)",
+@tool("send_trading_signal_notification", "发送交易信号通知(SES邮件/推送)",
       {"signal_data": dict, "notification_channels": list, "recipient_email": str})
 async def send_trading_signal_notification(args: dict[str, Any]) -> dict[str, Any]:
     return await _run(_send_trading_signal_notification, signal_data=args["signal_data"],

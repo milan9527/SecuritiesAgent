@@ -55,24 +55,21 @@ def send_trading_signal_notification(
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 """
 
-    # 邮件通知 - 使用AWS SNS
+    # 邮件通知 - 使用 AWS SES (与平台其它通知一致; SNS 已弃用, Runtime 无 SNS 权限)
     if "email" in notification_channels and recipient_email:
         try:
             import boto3
-            sns = boto3.client("sns", region_name=settings.AWS_REGION)
-
-            # Get or create SNS topic
-            topic_arn = getattr(settings, 'SNS_TOPIC_ARN', '') or ''
-            if not topic_arn:
-                resp = sns.create_topic(Name="securities-trading-notifications")
-                topic_arn = resp["TopicArn"]
-
-            sns.publish(
-                TopicArn=topic_arn,
-                Message=body,
-                Subject=subject[:100],
+            ses = boto3.client("ses", region_name=settings.AWS_REGION)
+            # SES 沙箱: 发件人用已验证的收件人地址 (与定期任务通知同一约定)
+            ses.send_email(
+                Source=recipient_email,
+                Destination={"ToAddresses": [recipient_email]},
+                Message={
+                    "Subject": {"Data": subject[:100], "Charset": "UTF-8"},
+                    "Body": {"Text": {"Data": body, "Charset": "UTF-8"}},
+                },
             )
-            results["email"] = {"status": "sent", "to": recipient_email, "via": "SNS"}
+            results["email"] = {"status": "sent", "to": recipient_email, "via": "SES"}
         except Exception as e:
             results["email"] = {"status": "failed", "error": str(e)[:150]}
 
