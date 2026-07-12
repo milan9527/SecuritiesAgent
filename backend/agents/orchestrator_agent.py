@@ -371,6 +371,9 @@ def _build_options(session_id: str = "default", actor_id: str = "system") -> Cla
         setting_sources=["project"],
         skills="all",
         permission_mode="bypassPermissions",
+        # 复杂研究/量化任务需要多轮工具调用 (WebSearch+WebFetch+code interpreter+子Agent),
+        # 默认 turn 上限太低会导致 agent 中途被截断、不产出最终结果。放宽到 120。
+        max_turns=120,
         include_partial_messages=True,        # 逐 token 流式 (前端实时显示)
         env={
             "CLAUDE_CONFIG_DIR": config_dir,  # 会话历史落 EFS, 跨容器持久
@@ -500,6 +503,7 @@ async def run_orchestrator_stream_async(prompt: str, session_id: str = "default"
     options = _build_options(session_id=session_id, actor_id=actor_id)
     text_parts: list[str] = []
     final_result: str | None = None
+    stop_subtype: str = ""   # 非 success 时记录 (如 error_max_turns), 用于给用户友好提示
     # 进行中的工具/子Agent span: tool_use_id → span, 在 tool_result 时结束
     _tool_spans: dict[str, "trace.Span"] = {}
 
@@ -593,6 +597,12 @@ async def run_orchestrator_stream_async(prompt: str, session_id: str = "default"
             # 4) 最终结果
             if isinstance(message, ResultMessage):
                 final_result = getattr(message, "result", None)
+                _subtype = getattr(message, "subtype", "") or ""
+                _nturns = getattr(message, "num_turns", None)
+                if _subtype and _subtype != "success":
+                    # 如 error_max_turns: agent 被轮次上限截断, 没有正常结束
+                    print(f"[orchestrator stream] ended subtype={_subtype} num_turns={_nturns}")
+                    stop_subtype = _subtype
 
     except Exception as e:  # noqa: BLE001
         import traceback
@@ -616,7 +626,14 @@ async def run_orchestrator_stream_async(prompt: str, session_id: str = "default"
         except Exception:  # noqa: BLE001
             pass
 
-    response = _sanitize_text(final_result or "".join(text_parts) or "").strip() or "Agent未返回响应"
+    response = _sanitize_text(final_result or "".join(text_parts) or "").strip()
+    if stop_subtype == "error_max_turns":
+        # 被轮次上限截断: 明确告知 + 附上已产出的部分, 而不是给半截乱码
+        note = ("⚠️ 本次任务较复杂, 达到单轮工具调用上限被中断, 未能完整产出最终报告。\n"
+                "建议: 把问题拆小/聚焦 (如指定 3-4 家公司或单一子行业), 或改用【定期任务】在后台跑完。")
+        response = (response + "\n\n" + note) if response else note
+    elif not response:
+        response = "Agent未返回响应"
     yield {"type": "result", "response": response, "session_id": session_id}
 
 
