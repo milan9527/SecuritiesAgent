@@ -424,7 +424,7 @@ async def run_orchestrator_async(
                         n_tools += 1
             elif isinstance(message, ResultMessage):
                 final_result = getattr(message, "result", None)
-        resp = final_result or "".join(text_parts) or "Agent未返回响应"
+        resp = _sanitize_text(final_result or "".join(text_parts) or "").strip() or "Agent未返回响应"
         span.set_attribute("agent.tool_calls", n_tools)
         span.set_attribute("response.length", len(resp))
         span.set_status(StatusCode.OK)
@@ -445,6 +445,25 @@ def _short(obj, n: int = 300) -> str:
         s = str(obj)
     s = " ".join(s.split())
     return s[:n] + ("…" if len(s) > n else "")
+
+
+import re as _re
+# 模型在长任务里偶尔把"工具调用语法"当正文吐出 (如 <invoke name="ToolSearch">…</invoke>、
+# <function_calls>…</function_calls>、<parameter …>… 等), 这些绝不应出现在给用户的正文里。
+# 先整块删除 (含内部 query/参数内容, 那些不是给用户看的), 再兜底删残留的单个标签。
+_TOOL_BLOCK_RE = _re.compile(
+    r"(?is)<\s*(?:antml:)?(invoke|function_calls|function_result|tool_use|tool_call)\b[^>]*>.*?<\s*/\s*(?:antml:)?\1\s*>"
+)
+_TOOL_TAG_RE = _re.compile(
+    r"(?is)<\s*/?\s*(?:antml:)?(?:invoke|function_calls|function_result|parameter|tool_use|tool_call)\b[^>]*>"
+)
+def _sanitize_text(s: str) -> str:
+    """移除泄漏到正文里的工具调用块/标记 (保留正常文字)。"""
+    if not s or "<" not in s:
+        return s
+    s = _TOOL_BLOCK_RE.sub("", s)   # 整块删 (含内部参数文本)
+    s = _TOOL_TAG_RE.sub("", s)     # 删跨 token 拆散的残留标签
+    return s
 
 
 def _tool_label(name: str) -> str:
@@ -506,7 +525,7 @@ async def run_orchestrator_stream_async(prompt: str, session_id: str = "default"
                     if dt == "text_delta" and delta.get("text"):
                         if not is_sub:
                             text_parts.append(delta["text"])
-                        yield {"type": "text", "content": delta["text"], "subagent": is_sub}
+                        yield {"type": "text", "content": _sanitize_text(delta["text"]), "subagent": is_sub}
                     elif dt == "thinking_delta" and delta.get("thinking"):
                         yield {"type": "thinking", "content": delta["thinking"], "subagent": is_sub}
                 continue
@@ -597,7 +616,7 @@ async def run_orchestrator_stream_async(prompt: str, session_id: str = "default"
         except Exception:  # noqa: BLE001
             pass
 
-    response = final_result or "".join(text_parts) or "Agent未返回响应"
+    response = _sanitize_text(final_result or "".join(text_parts) or "").strip() or "Agent未返回响应"
     yield {"type": "result", "response": response, "session_id": session_id}
 
 
