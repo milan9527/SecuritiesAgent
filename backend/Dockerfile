@@ -16,8 +16,10 @@ RUN npm install -g @anthropic-ai/claude-code
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh && \
     cp /root/.local/bin/uv /usr/local/bin/uv && \
     cp /root/.local/bin/uvx /usr/local/bin/uvx
-# 预拉取 MCP server, 避免运行时首次 uvx 拉包延迟
-RUN uvx --help >/dev/null 2>&1 || true
+# 预拉取 MCP server (锁定 0.1.2 — 0.1.1/@latest 启动抓取 404 的 llms.txt 会崩),
+# 让正确版本随镜像烘焙进 uv cache, 运行时零冷启动延迟。invocation 与
+# _agentcore_mcp_server() 完全一致, 保证命中同一份缓存。
+RUN uvx awslabs.amazon-bedrock-agentcore-mcp-server@0.1.2 --help >/dev/null 2>&1 || true
 
 # Install Python deps
 COPY pyproject.toml .

@@ -290,7 +290,12 @@ def _agentcore_mcp_server() -> dict | None:
     return {
         "type": "stdio",
         "command": "uvx",
-        "args": ["awslabs.amazon-bedrock-agentcore-mcp-server@latest"],
+        # 必须锁定 0.1.2: 0.1.1/@latest 的 config.py 把文档索引 URL 硬编码为
+        # https://aws.github.io/bedrock-agentcore-starter-toolkit/llms.txt (现已 404),
+        # 且启动时 load_links_only() 无 try/except → HTTPError 冒泡使整个 MCP server
+        # 在 mcp.run() 前崩溃, browser/code_interpreter 工具一个都注册不上。
+        # 0.1.2 修正为 docs.aws.amazon.com 的 URL(200) 并对抓取加了容错。
+        "args": ["awslabs.amazon-bedrock-agentcore-mcp-server@0.1.2"],
         "env": env,
     }
 
