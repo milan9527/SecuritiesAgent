@@ -36,13 +36,23 @@ export default function MarketPage() {
   const [quotes, setQuotes] = useState<any[]>([])
   const [loadingQuotes, setLoadingQuotes] = useState(false)
   const [autoRefresh, setAutoRefresh] = useState(false)
+  const [indices, setIndices] = useState<any[]>([])
   const refreshTimer = useRef<any>(null)
   const navigate = useNavigate()
+
+  // 市场指数 (上证/创业板/科创50) — 默认展示, 进页面即加载
+  const loadIndices = useCallback(async () => {
+    try {
+      const r = await api.get('/api/market/indices')
+      setIndices(r.data.indices || [])
+    } catch {}
+  }, [])
 
   useEffect(() => {
     api.get('/api/market/sources').then(r => setSources(r.data.sources || [])).catch(() => {})
     loadPools()
-  }, [])
+    loadIndices()
+  }, [loadIndices])
 
   // 取某前端子池的 items (从后端真实池按 source 过滤)
   const poolItems = useCallback((pk: PoolKey) => {
@@ -79,17 +89,21 @@ export default function MarketPage() {
     }
   }, [activePool, pools, source, poolCodes])
 
-  // Auto-refresh (only for stock pools)
+  // Auto-refresh: 同时刷新 市场指数 + 当前自选股池行情
+  // (指数始终刷新; 自选股行情仅在股票池 tab 下刷新, 模拟盘无实时行情表)
   useEffect(() => {
     if (refreshTimer.current) clearInterval(refreshTimer.current)
-    if (autoRefresh && STOCK_POOLS.includes(activePool)) {
+    if (autoRefresh) {
       refreshTimer.current = setInterval(() => {
-        const c = poolCodes(activePool)
-        if (c.length) loadQuotes(c)
+        loadIndices()
+        if (STOCK_POOLS.includes(activePool)) {
+          const c = poolCodes(activePool)
+          if (c.length) loadQuotes(c)
+        }
       }, 10000)
     }
     return () => { if (refreshTimer.current) clearInterval(refreshTimer.current) }
-  }, [autoRefresh, activePool, pools, source, poolCodes])
+  }, [autoRefresh, activePool, pools, source, poolCodes, loadIndices])
 
   const loadQuotes = async (codes: string[]) => {
     if (!codes.length) return
@@ -158,7 +172,7 @@ export default function MarketPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">股票行情</h1>
-          <p className="text-gray-500 text-sm mt-1">实时行情 · K线图表 · 自选股 (分析/实际交易/模拟盘/量化)</p>
+          <p className="text-gray-500 text-sm mt-1">市场指数 · 实时行情 · K线图表 · 自选股 (分析/实际交易/模拟盘)</p>
         </div>
         <div className="flex items-center gap-3">
           <Database className="w-4 h-4 text-gray-500" />
@@ -168,6 +182,32 @@ export default function MarketPage() {
           </select>
         </div>
       </div>
+
+      {/* 市场指数: 上证指数 / 创业板指 / 科创50 (默认展示, 自动刷新时一起刷新) */}
+      {indices.length > 0 && (
+        <div className="grid grid-cols-3 gap-4">
+          {indices.map((idx: any, i: number) => {
+            const up = (idx.change_pct || 0) > 0, down = (idx.change_pct || 0) < 0
+            return (
+              <div key={i} className="card">
+                <p className="text-xs text-gray-500">{idx.index_name || idx.name}</p>
+                {idx.error ? (
+                  <p className="text-sm text-gray-600 font-mono mt-1">—</p>
+                ) : (
+                  <>
+                    <p className={`text-xl font-bold font-mono mt-1 ${up ? 'stock-up' : down ? 'stock-down' : 'text-white'}`}>
+                      {idx.current_price?.toFixed(2)}
+                    </p>
+                    <p className={`text-xs font-mono ${up ? 'stock-up' : down ? 'stock-down' : 'text-gray-400'}`}>
+                      {up ? '+' : ''}{idx.change_amount?.toFixed(2)} ({up ? '+' : ''}{idx.change_pct?.toFixed(2)}%)
+                    </p>
+                  </>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
 
       {/* Search */}
       <div className="card">
@@ -244,18 +284,20 @@ export default function MarketPage() {
               )
             })}
           </div>
-          {isStockPool && (
-            <div className="flex items-center gap-3">
-              <button onClick={() => setAutoRefresh(!autoRefresh)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all ${
-                  autoRefresh ? 'bg-green-900/30 text-green-400 border border-green-800/50'
-                              : 'bg-surface-hover text-gray-500 border border-surface-border'}`}>
-                <RefreshCw className={`w-3 h-3 ${autoRefresh ? 'animate-spin' : ''}`} /> {autoRefresh ? '自动刷新中' : '自动刷新'}
-              </button>
-              <button onClick={() => { const c = poolCodes(activePool); if (c.length) loadQuotes(c) }}
-                className="text-xs text-primary-400 hover:text-primary-300">手动刷新</button>
-            </div>
-          )}
+          {/* 刷新控制: 指数始终刷新, 股票池 tab 下同时刷新自选股行情 */}
+          <div className="flex items-center gap-3">
+            <button onClick={() => setAutoRefresh(!autoRefresh)}
+              title="自动刷新 市场指数 + 自选股行情 (每10秒)"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-all ${
+                autoRefresh ? 'bg-green-900/30 text-green-400 border border-green-800/50'
+                            : 'bg-surface-hover text-gray-500 border border-surface-border'}`}>
+              <RefreshCw className={`w-3 h-3 ${autoRefresh ? 'animate-spin' : ''}`} /> {autoRefresh ? '自动刷新中' : '自动刷新'}
+            </button>
+            <button onClick={() => {
+              loadIndices()
+              if (isStockPool) { const c = poolCodes(activePool); if (c.length) loadQuotes(c) }
+            }} className="text-xs text-primary-400 hover:text-primary-300">手动刷新</button>
+          </div>
         </div>
 
         {/* Stock pools (analysis/trading) — live quotes */}

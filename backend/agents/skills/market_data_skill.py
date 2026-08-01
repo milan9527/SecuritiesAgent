@@ -353,21 +353,38 @@ def list_market_data_sources() -> list[dict]:
     ]
 
 
-def get_market_indices() -> list[dict]:
-    """获取主要市场指数(上证指数、深圳成指、创业板指)"""
-    indices = [
-        ("sh000001", "上证指数"),
-        ("sz399001", "深圳成指"),
-        ("sz399006", "创业板指"),
-    ]
+# 默认展示的市场指数 (行情/总览页): 上证、创业板、科创50
+DEFAULT_INDICES: list[tuple[str, str]] = [
+    ("sh000001", "上证指数"),
+    ("sz399006", "创业板指"),
+    ("sh000688", "科创50"),
+]
+
+
+def get_market_indices(codes: list[str] | None = None) -> list[dict]:
+    """获取主要市场指数(默认: 上证指数、创业板指、科创50)。
+
+    单次批量请求拿全部指数 (而非逐个串行), 并保持传入/默认顺序返回。
+
+    Args:
+        codes: 可选, 自定义指数代码列表 (如 ["sh000001", "sz399001"]); 不传用默认三个。
+    """
+    if codes:
+        wanted = [(_normalize_code(c), "") for c in codes if c]
+    else:
+        wanted = list(DEFAULT_INDICES)
+
+    quotes = {q.get("code"): q for q in _batch_quote_tencent([c for c, _ in wanted])}
     results = []
-    for code, name in indices:
-        try:
-            data = _quote_tencent(code)
-            data["index_name"] = name
+    for code, name in wanted:
+        data = quotes.get(code)
+        if data and "error" not in data:
+            # 指数名优先用配置的中文名, 兜底用接口返回名
+            data["index_name"] = name or data.get("name") or code
             results.append(data)
-        except Exception:
-            results.append({"code": code, "name": name, "index_name": name, "error": "获取失败"})
+        else:
+            label = name or code
+            results.append({"code": code, "name": label, "index_name": label, "error": "获取失败"})
     return results
 
 

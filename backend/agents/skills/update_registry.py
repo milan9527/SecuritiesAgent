@@ -58,7 +58,7 @@ Provides comprehensive A-share market data through multiple data source adapters
 - get_stock_batch_quotes: Fetch real-time quotes for multiple stocks in a single call. Efficient for watchlist and portfolio views.
 - get_stock_kline: Retrieve K-line (candlestick) history data. Supports daily, weekly, and monthly periods with configurable count.
 - search_stocks: Search stocks by code or name keyword. Returns matching stock codes, names, and market info.
-- get_market_indices: Fetch major market indices (SSE Composite, SZSE Component, CSI 300, ChiNext) with current values and changes.
+- get_market_indices: Fetch major market indices with current values and changes. Defaults to SSE Composite (sh000001), ChiNext (sz399006), and STAR 50 (sh000688); pass `codes` to query other indices.
 - get_stock_order_book: Retrieve Level-2 order book with 5-level bid/ask depth for a given stock.
 - list_market_data_sources: List all available data source adapters and their capabilities.
 
