@@ -315,7 +315,17 @@ def _external_skills_hint() -> str:
         return "  (读取失败)"
 
 
-def _build_options(session_id: str = "default", actor_id: str = "system") -> ClaudeAgentOptions:
+def _subprocess_env_without_otel() -> dict:
+    """Runtime 以 opentelemetry-instrument 启动, 其 auto_instrumentation 目录被注入 PYTHONPATH,
+    agent 通过 Bash 起的每个 python3 子进程都会继承并自动装配 OTEL + 尝试导出,
+    实测每次 +9s 以上。仅对 CLI 子进程剥离; 本进程 (编排/MCP 工具) 的 tracing 不受影响。"""
+    pp = [x for x in os.environ.get("PYTHONPATH", "").split(os.pathsep)
+          if x and "auto_instrumentation" not in x]
+    return {"PYTHONPATH": os.pathsep.join(pp), "OTEL_SDK_DISABLED": "true"}
+
+
+def _build_options(session_id: str = "default", actor_id: str = "system",
+                   prompt: str = "") -> ClaudeAgentOptions:
     """构建 ClaudeAgentOptions: Bedrock 模型 + MCP工具 + 子Agent + Skill + EFS 会话续接。
 
     多轮记忆: SDK 原生会话管理。会话 transcript 写到 EFS 上的 CLAUDE_CONFIG_DIR,
@@ -379,10 +389,15 @@ def _build_options(session_id: str = "default", actor_id: str = "system") -> Cla
         # 复杂研究/量化任务需要多轮工具调用 (WebSearch+WebFetch+code interpreter+子Agent),
         # 默认 turn 上限太低会导致 agent 中途被截断、不产出最终结果。放宽到 120。
         max_turns=120,
+        # 按任务复杂度选 effort: 未设置时模型以默认(高) effort 深度思考, 简单查询也要等几十秒
+        effort=_detect_effort(prompt),
+        # 思考摘要流式下发: 否则思考阶段前端长时间无任何输出
+        thinking={"type": "adaptive", "display": "summarized"},
         include_partial_messages=True,        # 逐 token 流式 (前端实时显示)
         env={
             "CLAUDE_CONFIG_DIR": config_dir,  # 会话历史落 EFS, 跨容器持久
             "AGENT_WORKSPACE": workspace,     # 产出物持久化目录 (EFS), 供 agent/脚本引用
+            **_subprocess_env_without_otel(),
         },
         # 浏览器快照/截图等 MCP 工具返回体很大, 默认 1MB stdout 缓冲会溢出 → 调到 32MB
         max_buffer_size=32 * 1024 * 1024,
@@ -399,7 +414,7 @@ def _detect_effort(prompt: str) -> str:
     p = prompt.lower()
     if any(kw in p for kw in ["深度分析", "全面分析", "深度研究", "详细报告", "scheduler-", "定期任务", "回测"]):
         return "high"
-    if any(kw in p for kw in ["你好", "行情", "价格", "查询"]):
+    if any(kw in p for kw in ["你好", "行情", "价格", "查询", "报价", "股价"]):
         return "low"
     return "medium"
 
@@ -412,7 +427,7 @@ async def run_orchestrator_async(
     """运行编排Agent, 返回完整文本响应 (async)"""
     from agents.sdk_tools import current_actor
     current_actor.set(str(actor_id))  # 持久化工具据此把策略/选股写到该用户名下
-    options = _build_options(session_id=session_id, actor_id=actor_id)
+    options = _build_options(session_id=session_id, actor_id=actor_id, prompt=prompt)
 
     text_parts: list[str] = []
     final_result: str | None = None
@@ -505,7 +520,7 @@ async def run_orchestrator_stream_async(prompt: str, session_id: str = "default"
     """
     from agents.sdk_tools import current_actor
     current_actor.set(str(actor_id))  # 持久化工具据此把策略/选股写到该用户名下
-    options = _build_options(session_id=session_id, actor_id=actor_id)
+    options = _build_options(session_id=session_id, actor_id=actor_id, prompt=prompt)
     text_parts: list[str] = []
     final_result: str | None = None
     stop_subtype: str = ""   # 非 success 时记录 (如 error_max_turns), 用于给用户友好提示
