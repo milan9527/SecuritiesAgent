@@ -324,14 +324,16 @@ def _subprocess_env_without_otel() -> dict:
     return {"PYTHONPATH": os.pathsep.join(pp), "OTEL_SDK_DISABLED": "true"}
 
 
-def _build_options(session_id: str = "default", actor_id: str = "system",
-                   prompt: str = "") -> ClaudeAgentOptions:
+def _build_options(session_id: str = "default", actor_id: str = "system", prompt: str = "",
+                   effort: str | None = None, model_id: str | None = None) -> ClaudeAgentOptions:
     """构建 ClaudeAgentOptions: Bedrock 模型 + MCP工具 + 子Agent + Skill + EFS 会话续接。
 
     多轮记忆: SDK 原生会话管理。会话 transcript 写到 EFS 上的 CLAUDE_CONFIG_DIR,
     若该 session 已存在历史则 resume 续接, 否则用固定 session_id 新建。
     """
-    model_id = configure_bedrock_env()
+    # 总是配置 Bedrock 环境变量/输出上限; 智能路由下发的 model_id 优先于全局活跃模型
+    active_model_id = configure_bedrock_env()
+    model_id = model_id or active_model_id
     # cwd 必须是 skills 根 (含 .claude/skills): setting_sources=["project"] 据此发现 skill。
     skills_root = resolve_skills_root()
     project_cwd = skills_root
@@ -390,7 +392,7 @@ def _build_options(session_id: str = "default", actor_id: str = "system",
         # 默认 turn 上限太低会导致 agent 中途被截断、不产出最终结果。放宽到 120。
         max_turns=120,
         # 按任务复杂度选 effort: 未设置时模型以默认(高) effort 深度思考, 简单查询也要等几十秒
-        effort=_detect_effort(prompt),
+        effort=effort or _detect_effort(prompt),
         # 思考摘要流式下发: 否则思考阶段前端长时间无任何输出
         thinking={"type": "adaptive", "display": "summarized"},
         include_partial_messages=True,        # 逐 token 流式 (前端实时显示)
@@ -423,11 +425,14 @@ async def run_orchestrator_async(
     prompt: str,
     session_id: str = "default",
     actor_id: str = "system",
+    effort: str | None = None,
+    model_id: str | None = None,
 ) -> str:
     """运行编排Agent, 返回完整文本响应 (async)"""
     from agents.sdk_tools import current_actor
     current_actor.set(str(actor_id))  # 持久化工具据此把策略/选股写到该用户名下
-    options = _build_options(session_id=session_id, actor_id=actor_id, prompt=prompt)
+    options = _build_options(session_id=session_id, actor_id=actor_id, prompt=prompt,
+                             effort=effort, model_id=model_id)
 
     text_parts: list[str] = []
     final_result: str | None = None
@@ -470,6 +475,9 @@ def _short(obj, n: int = 300) -> str:
     return s[:n] + ("…" if len(s) > n else "")
 
 
+_TOOL_PROGRESS_STEP = 200  # 工具参数每生成这么多字符推送一次进度
+
+
 import re as _re
 # 模型在长任务里偶尔把"工具调用语法"当正文吐出 (如 <invoke name="ToolSearch">…</invoke>、
 # <function_calls>…</function_calls>、<parameter …>… 等), 这些绝不应出现在给用户的正文里。
@@ -506,12 +514,15 @@ def _tool_label(name: str) -> str:
     return n
 
 
-async def run_orchestrator_stream_async(prompt: str, session_id: str = "default", actor_id: str = "system"):
+async def run_orchestrator_stream_async(prompt: str, session_id: str = "default", actor_id: str = "system",
+                                        effort: str | None = None, model_id: str | None = None):
     """流式运行编排Agent, 逐个 yield 结构化事件 dict (供 SSE 实时推送到前端)。
 
     事件类型:
       {"type":"text","content":...}           # 正文 token (逐 token)
       {"type":"thinking","content":...}        # 思考过程 (逐 token)
+      {"type":"tool_start","id","name","label","subagent":bool}       # 工具调用开始生成参数
+      {"type":"tool_input_progress","id","chars"}                       # 参数生成进度 (每200字符)
       {"type":"tool_use","name","label","id","input","subagent":bool}  # 发起工具调用
       {"type":"tool_result","tool_use_id","is_error","preview"}        # 工具返回
       {"type":"subagent","name","description"}                          # 子Agent启动
@@ -520,12 +531,15 @@ async def run_orchestrator_stream_async(prompt: str, session_id: str = "default"
     """
     from agents.sdk_tools import current_actor
     current_actor.set(str(actor_id))  # 持久化工具据此把策略/选股写到该用户名下
-    options = _build_options(session_id=session_id, actor_id=actor_id, prompt=prompt)
+    options = _build_options(session_id=session_id, actor_id=actor_id, prompt=prompt,
+                             effort=effort, model_id=model_id)
     text_parts: list[str] = []
     final_result: str | None = None
     stop_subtype: str = ""   # 非 success 时记录 (如 error_max_turns), 用于给用户友好提示
     # 进行中的工具/子Agent span: tool_use_id → span, 在 tool_result 时结束
     _tool_spans: dict[str, "trace.Span"] = {}
+    # 正在生成参数的工具块: (parent_tool_use_id, index) → [tool_use_id, 已生成字符数]
+    _gen_tools: dict[tuple, list] = {}
 
     root_span = tracer.start_span("agent_stream")
     root_span.set_attribute("request.session_id", session_id)
@@ -543,7 +557,16 @@ async def run_orchestrator_stream_async(prompt: str, session_id: str = "default"
                 ev = message.event or {}
                 etype = ev.get("type")
                 is_sub = bool(getattr(message, "parent_tool_use_id", None))
-                if etype == "content_block_delta":
+                blk_key = (getattr(message, "parent_tool_use_id", None), ev.get("index"))
+                if etype == "content_block_start":
+                    # 工具调用开始生成: 模型写长参数 (如脚本) 可能要几十秒, 先告知前端
+                    cb = ev.get("content_block") or {}
+                    if cb.get("type") == "tool_use" and cb.get("id"):
+                        name = cb.get("name") or ""
+                        _gen_tools[blk_key] = [cb["id"], 0]
+                        yield {"type": "tool_start", "id": cb["id"], "name": name,
+                               "label": _tool_label(name), "subagent": name in ("Agent", "Task")}
+                elif etype == "content_block_delta":
                     delta = ev.get("delta", {})
                     dt = delta.get("type")
                     if dt == "text_delta" and delta.get("text"):
@@ -552,6 +575,14 @@ async def run_orchestrator_stream_async(prompt: str, session_id: str = "default"
                         yield {"type": "text", "content": _sanitize_text(delta["text"]), "subagent": is_sub}
                     elif dt == "thinking_delta" and delta.get("thinking"):
                         yield {"type": "thinking", "content": delta["thinking"], "subagent": is_sub}
+                    elif dt == "input_json_delta" and blk_key in _gen_tools:
+                        g = _gen_tools[blk_key]
+                        before = g[1]
+                        g[1] += len(delta.get("partial_json") or "")
+                        if g[1] // _TOOL_PROGRESS_STEP > before // _TOOL_PROGRESS_STEP:
+                            yield {"type": "tool_input_progress", "id": g[0], "chars": g[1]}
+                elif etype == "content_block_stop":
+                    _gen_tools.pop(blk_key, None)
                 continue
 
             # 2) 完整助手消息: 抓工具调用 (文本已经逐 token 流过, 不重复发)
@@ -684,7 +715,8 @@ async def invoke(payload: dict):
     if stream:
         # 流式: 返回 async generator → SSE。每个 yield 的 dict 被框架包成 `data: {...}\n\n`
         async def _gen():
-            async for evt in run_orchestrator_stream_async(prompt, session_id=session_id, actor_id=user_id):
+            async for evt in run_orchestrator_stream_async(prompt, session_id=session_id, actor_id=user_id,
+                                                           effort=payload.get("effort")):
                 yield evt
         return _gen()
 
@@ -697,7 +729,8 @@ async def invoke(payload: dict):
         try:
             print(f"[Invoke] prompt={prompt[:100]}... session={session_id} user={user_id}")
             with tracer.start_as_current_span("agent_run") as run_span:
-                response_text = await run_orchestrator_async(prompt, session_id=session_id, actor_id=user_id)
+                response_text = await run_orchestrator_async(prompt, session_id=session_id, actor_id=user_id,
+                                                             effort=payload.get("effort"))
                 run_span.set_attribute("response.length", len(response_text))
             span.set_attribute("response.duration_ms", int((time.time() - start) * 1000))
             span.set_status(StatusCode.OK)

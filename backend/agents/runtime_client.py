@@ -109,16 +109,30 @@ def stream_runtime_agent(prompt: str, session_id: str = "default", user_id: str 
             yield {"type": "error", "message": msg[:300]}
 
 
-def _global_llm_overrides() -> dict:
+def _global_llm_overrides(prompt: str = "") -> tuple[dict, dict | None]:
     """从 ECS 端的全局设置 (Redis) 读出当前模型/上限, 随 payload 下发给 Runtime,
-    使模型/Max Tokens 切换对 Runtime Agent 也全局生效 (Runtime 自身不读 Redis)。"""
+    使模型/Max Tokens 切换对 Runtime Agent 也全局生效 (Runtime 自身不读 Redis)。
+    模型为 "auto" 时按 prompt 智能路由, 一并下发 effort; 第二个返回值为路由结果 (供前端展示)。"""
     try:
-        from agents.model_loader import get_active_model_key, get_active_model_id, get_runtime_max_tokens
+        from agents.model_loader import get_active_model_key, get_active_model_id, get_runtime_max_tokens, AUTO_KEY
         key = get_active_model_key()
+        if key == AUTO_KEY:
+            from agents.model_router import route
+            r = route(prompt)
+            print(f"[ModelRouter] {r['tier']}/{r['method']} → {r['model_key']} effort={r['effort']} ({r['reason']})")
+            return ({"model_key": r["model_key"], "model_id": r["model_id"], "effort": r["effort"],
+                     "max_tokens": get_runtime_max_tokens()}, r)
         return {"model_key": key, "model_id": get_active_model_id(key),
-                "max_tokens": get_runtime_max_tokens()}
-    except Exception:  # noqa: BLE001
-        return {}
+                "max_tokens": get_runtime_max_tokens()}, None
+    except Exception as e:  # noqa: BLE001
+        print(f"[RuntimeClient] llm overrides failed: {e}")
+        return {}, None
+
+
+def _route_event(r: dict) -> dict:
+    return {"type": "model_route", "model": r["model_name"], "model_key": r["model_key"],
+            "effort": r["effort"], "tier": r["tier"], "tier_label": r["tier_label"],
+            "reason": r["reason"], "method": r["method"]}
 
 
 def _stream_local(prompt: str, session_id: str, user_id: str):
@@ -127,7 +141,11 @@ def _stream_local(prompt: str, session_id: str, user_id: str):
     from agents.orchestrator_agent import run_orchestrator_stream_async
 
     queue: "list" = []
-    agen = run_orchestrator_stream_async(prompt, session_id=session_id, actor_id=user_id)
+    ov, r = _global_llm_overrides(prompt)
+    if r:
+        queue.append(_route_event(r))
+    agen = run_orchestrator_stream_async(prompt, session_id=session_id, actor_id=user_id,
+                                         effort=ov.get("effort"), model_id=ov.get("model_id"))
 
     async def _drain(out: list):
         async for evt in agen:
@@ -150,9 +168,11 @@ def _stream_runtime(agent_arn: str, prompt: str, session_id: str, user_id: str):
     if len(session_id) < 33:
         session_id = (session_id + "-" + ("0" * 33))[:48]
 
+    ov, r = _global_llm_overrides(prompt)
+    if r:
+        yield _route_event(r)
     payload = json.dumps({
-        "prompt": prompt, "session_id": session_id, "user_id": user_id, "stream": True,
-        **_global_llm_overrides(),
+        "prompt": prompt, "session_id": session_id, "user_id": user_id, "stream": True, **ov,
     })
     response = client.invoke_agent_runtime(
         agentRuntimeArn=agent_arn,
@@ -208,7 +228,7 @@ def _invoke_runtime(agent_arn: str, prompt: str, session_id: str, user_id: str) 
         "prompt": prompt,
         "session_id": session_id,
         "user_id": user_id,
-        **_global_llm_overrides(),
+        **_global_llm_overrides(prompt)[0],
     })
 
     response = client.invoke_agent_runtime(

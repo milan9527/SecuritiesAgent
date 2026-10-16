@@ -26,6 +26,7 @@ _REDIS_ENABLED = settings.ENV.value == "aws"
 _MODEL_KEY_RK = "stcc:settings:llm_model_key"
 _MAX_TOKENS_RK = "stcc:settings:llm_max_tokens"
 _DISCOVERED_RK = "stcc:settings:llm_discovered_models"
+AUTO_KEY = "auto"  # 智能路由 (见 agents/model_router.py)
 _sync_redis = None
 _redis_dead = False
 
@@ -308,9 +309,9 @@ def get_active_model_key() -> str:
     global _active_model_key
     if not _overridden:
         val = _redis_get(_MODEL_KEY_RK)
-        if val and val not in AVAILABLE_MODELS:
+        if val and val != AUTO_KEY and val not in AVAILABLE_MODELS:
             _sync_discovered(force=True)  # 可能是其他 task 刚刷新出的新模型
-        if val and val in AVAILABLE_MODELS:
+        if val and (val == AUTO_KEY or val in AVAILABLE_MODELS):
             _active_model_key = val
     return _active_model_key
 
@@ -318,9 +319,9 @@ def get_active_model_key() -> str:
 def set_active_model_key(key: str) -> bool:
     """切换全局活跃模型, 写入 Redis (aws) + 本进程缓存。"""
     global _active_model_key
-    if key not in AVAILABLE_MODELS:
+    if key != AUTO_KEY and key not in AVAILABLE_MODELS:
         _sync_discovered(force=True)
-    if key not in AVAILABLE_MODELS:
+    if key != AUTO_KEY and key not in AVAILABLE_MODELS:
         return False
     _active_model_key = key
     _redis_set(_MODEL_KEY_RK, key)
@@ -376,6 +377,10 @@ def apply_overrides(model_key: str | None = None, max_tokens: int | None = None,
 def get_active_model_id(model_key: str | None = None) -> str:
     """返回 Bedrock inference profile ID (读全局活跃模型)"""
     key = model_key or get_active_model_key()
+    if key == AUTO_KEY:
+        # 智能路由按每次 Agent 调用单独选模型; 其余非 Agent 调用 (分类/RAG 等) 用快速模型
+        from agents.model_router import fast_model_key
+        key = fast_model_key()
     info = AVAILABLE_MODELS.get(key, AVAILABLE_MODELS["claude-sonnet-4.6"])
     return info["id"]
 
@@ -407,7 +412,20 @@ def list_available_models() -> list[dict]:
     """列出所有可用模型"""
     _sync_discovered()
     active = get_active_model_key()
-    result = []
+    from agents.model_router import fast_model_key, strong_model_key
+    fast, strong = AVAILABLE_MODELS.get(fast_model_key(), {}), AVAILABLE_MODELS.get(strong_model_key(), {})
+    result = [{
+        "key": AUTO_KEY,
+        "id": f"{fast.get('id', '')} / {strong.get('id', '')}",
+        "name": "智能选择 (Auto)",
+        "provider": "Router",
+        "description": f"按任务复杂度自动选择: 简单/常规任务用 {fast.get('name', '')}, "
+                       f"复杂任务 (深度研究/回测/策略/多股对比) 用 {strong.get('name', '')}, 并相应调整推理深度",
+        "context_window": "",
+        "max_output": "",
+        "is_active": active == AUTO_KEY,
+        "discovered": False,
+    }]
     for key, info in sorted(AVAILABLE_MODELS.items(), key=_sort_key):
         result.append({
             "key": key,

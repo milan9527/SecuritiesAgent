@@ -14,6 +14,15 @@ interface Activity {
   result?: string
   isError?: boolean
   done?: boolean
+  generating?: boolean   // 模型仍在生成工具参数 (如长脚本)
+  chars?: number         // 已生成的参数字符数
+}
+// 智能模型路由结果 (模型设置为 Auto 时)
+interface ModelRoute {
+  model: string
+  effort: string
+  tier_label: string
+  reason: string
 }
 interface Message {
   role: 'user' | 'assistant'
@@ -22,6 +31,7 @@ interface Message {
   activities?: Activity[]
   thinking?: string
   streaming?: boolean
+  route?: ModelRoute
 }
 
 // Agent presets with default skill mappings
@@ -55,7 +65,9 @@ function ActivityRow({ a }: { a: Activity }) {
         <ChevronRight className={`w-3 h-3 text-gray-600 transition-transform ${open ? 'rotate-90' : ''}`} />
         <Icon className={`w-3.5 h-3.5 ${a.isError ? 'text-red-400' : a.done ? 'text-green-400' : 'text-primary-400'} ${!a.done ? 'animate-pulse' : ''}`} />
         <span className="text-[11px] text-gray-300 truncate flex-1">{a.label}</span>
-        {!a.done && <span className="text-[9px] text-gray-600">运行中…</span>}
+        {a.generating
+          ? <span className="text-[9px] text-gray-600">正在生成参数…{a.chars ? ` ${a.chars.toLocaleString()} 字符` : ''}</span>
+          : !a.done && <span className="text-[9px] text-gray-600">运行中…</span>}
       </button>
       {open && (
         <div className="px-3 pb-2 space-y-1.5 text-[10px] font-mono">
@@ -152,17 +164,43 @@ export default function ChatPage() {
           case 'thinking':
             if (e.content) patchLast(m => ({ ...m, thinking: (m.thinking || '') + e.content }))
             break
-          case 'tool_use':
+          case 'model_route':
+            patchLast(m => ({ ...m, route: { model: e.model, effort: e.effort, tier_label: e.tier_label, reason: e.reason } }))
+            break
+          case 'tool_start':
+            // 模型开始写工具参数: 先占位显示, 参数生成完 (tool_use) 后补全
             patchLast(m => ({
               ...m,
               activities: [...(m.activities || []), {
-                id: e.id || `${Date.now()}-${Math.random()}`,
-                kind: e.subagent ? 'subagent' : 'tool',
-                label: e.subagent ? `委派子Agent${e.subagent_type ? ' · ' + e.subagent_type : ''}` : (e.label || e.name),
-                input: e.input,
+                id: e.id, kind: e.subagent ? 'subagent' : 'tool',
+                label: e.subagent ? '委派子Agent' : (e.label || e.name), generating: true,
               }],
             }))
             break
+          case 'tool_input_progress':
+            patchLast(m => ({
+              ...m,
+              activities: (m.activities || []).map(a => a.id === e.id ? { ...a, chars: e.chars } : a),
+            }))
+            break
+          case 'tool_use': {
+            const act: Activity = {
+              id: e.id || `${Date.now()}-${Math.random()}`,
+              kind: e.subagent ? 'subagent' : 'tool',
+              label: e.subagent ? `委派子Agent${e.subagent_type ? ' · ' + e.subagent_type : ''}` : (e.label || e.name),
+              input: e.input,
+            }
+            patchLast(m => {
+              const acts = m.activities || []
+              return {
+                ...m,
+                activities: acts.some(a => a.id === act.id)
+                  ? acts.map(a => a.id === act.id ? { ...a, ...act, generating: false } : a)
+                  : [...acts, act],
+              }
+            })
+            break
+          }
           case 'tool_result':
             patchLast(m => ({
               ...m,
@@ -357,6 +395,15 @@ export default function ChatPage() {
               <div className={`max-w-[75%] rounded-xl px-4 py-3 ${msg.role === 'user' ? 'bg-primary-500/20 border border-primary-500/30' : 'bg-surface-card border border-surface-border'}`}>
                 {msg.role === 'assistant' ? (
                   <div className="space-y-2">
+                    {/* 智能路由: 本次使用的模型及原因 */}
+                    {msg.route && (
+                      <div className="flex items-center gap-1.5 text-[10px] text-gray-500" title={`推理深度: ${msg.route.effort}`}>
+                        <Sparkles className="w-3 h-3 text-accent-gold" />
+                        <span>智能选择 <span className="text-gray-300">{msg.route.model}</span></span>
+                        <span className="px-1.5 py-0.5 rounded bg-surface-dark text-gray-400">{msg.route.tier_label}</span>
+                        {msg.route.reason && <span className="truncate">· {msg.route.reason}</span>}
+                      </div>
+                    )}
                     {/* 活动轨迹: 工具调用 / 子Agent (Claude Code 风格) */}
                     {msg.activities && msg.activities.length > 0 && (
                       <div className="space-y-1">
