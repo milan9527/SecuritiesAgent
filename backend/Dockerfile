@@ -24,7 +24,7 @@ RUN uvx awslabs.amazon-bedrock-agentcore-mcp-server@0.1.2 --help >/dev/null 2>&1
 # Install Python deps
 COPY pyproject.toml .
 RUN pip install --no-cache-dir -e . 2>/dev/null || pip install --no-cache-dir \
-    claude-agent-sdk bedrock-agentcore opentelemetry-api opentelemetry-sdk \
+    "claude-agent-sdk>=0.2.168" bedrock-agentcore opentelemetry-api opentelemetry-sdk \
     opentelemetry-exporter-otlp-proto-http aws-opentelemetry-distro \
     fastapi "uvicorn[standard]" httpx "sqlalchemy[asyncio]" asyncpg psycopg2-binary \
     alembic redis pydantic pydantic-settings python-dotenv pandas numpy boto3 \
