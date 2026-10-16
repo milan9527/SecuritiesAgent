@@ -113,8 +113,10 @@ def _global_llm_overrides() -> dict:
     """从 ECS 端的全局设置 (Redis) 读出当前模型/上限, 随 payload 下发给 Runtime,
     使模型/Max Tokens 切换对 Runtime Agent 也全局生效 (Runtime 自身不读 Redis)。"""
     try:
-        from agents.model_loader import get_active_model_key, get_runtime_max_tokens
-        return {"model_key": get_active_model_key(), "max_tokens": get_runtime_max_tokens()}
+        from agents.model_loader import get_active_model_key, get_active_model_id, get_runtime_max_tokens
+        key = get_active_model_key()
+        return {"model_key": key, "model_id": get_active_model_id(key),
+                "max_tokens": get_runtime_max_tokens()}
     except Exception:  # noqa: BLE001
         return {}
 

@@ -662,7 +662,7 @@ async def invoke(payload: dict):
     # 应用 ECS 下发的全局 LLM 模型 / Max Tokens (Runtime 不读 Redis, 由 payload 携带)
     try:
         from agents.model_loader import apply_overrides
-        apply_overrides(payload.get("model_key"), payload.get("max_tokens"))
+        apply_overrides(payload.get("model_key"), payload.get("max_tokens"), payload.get("model_id"))
     except Exception as e:  # noqa: BLE001
         print(f"[Invoke] apply_overrides failed: {e}")
 

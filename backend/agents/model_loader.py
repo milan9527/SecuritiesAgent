@@ -9,7 +9,10 @@ SDK 内部不再使用 strands BedrockModel，模型以 Bedrock inference profil
 """
 from __future__ import annotations
 
+import json
 import os
+import re
+import time
 from config.settings import get_settings
 
 settings = get_settings()
@@ -22,6 +25,7 @@ settings = get_settings()
 _REDIS_ENABLED = settings.ENV.value == "aws"
 _MODEL_KEY_RK = "stcc:settings:llm_model_key"
 _MAX_TOKENS_RK = "stcc:settings:llm_max_tokens"
+_DISCOVERED_RK = "stcc:settings:llm_discovered_models"
 _sync_redis = None
 _redis_dead = False
 
@@ -147,6 +151,150 @@ AVAILABLE_MODELS = {
     },
 }
 
+# ═══════════════════════════════════════════════════════
+# Bedrock 模型自动发现 —— 前端「刷新」时调用 Bedrock API 列出最新 Claude 模型,
+# 合并进 AVAILABLE_MODELS (静态条目保留人工描述, 只新增未知模型)。
+# 发现结果写 Redis, 让所有 ECS task 共享; Runtime 由 payload 携带 model_id。
+# ═══════════════════════════════════════════════════════
+_STATIC_KEYS = frozenset(AVAILABLE_MODELS)
+_discovered: dict[str, dict] = {}
+_discovered_loaded_at = 0.0
+_DISCOVERED_TTL = 60  # 秒: 从 Redis 重新同步发现结果的间隔
+
+# claude-opus-5-5 / claude-sonnet-4-5-20250929-v1:0 / claude-opus-4-6-v1 / claude-fable-5
+_CLAUDE_ID_RE = re.compile(
+    r"claude-(?P<family>[a-z]+)-(?P<major>\d+)(?:-(?P<minor>\d))?(?:-\d{8})?(?:-v\d+(?::\d+)?)?$"
+)
+_FAMILY_RANK = {"fable": 0, "opus": 1, "sonnet": 2, "haiku": 3}
+_FAMILY_TIER = {"fable": "opus", "opus": "opus", "sonnet": "sonnet", "haiku": "haiku"}
+_FAMILY_DESC = {
+    "fable": "Anthropic旗舰模型系列",
+    "opus": "Anthropic高智能模型，复杂推理/长程Agent任务",
+    "sonnet": "速度与智能的平衡，编码/Agent规划",
+    "haiku": "高性价比，速度快成本低，适合简单任务和子Agent",
+}
+
+
+def _parse_claude_id(model_id: str) -> tuple[str, int, int] | None:
+    """从 Bedrock model/profile ID 解析 (family, major, minor)。仅识别 Claude 4+ 命名。"""
+    m = _CLAUDE_ID_RE.search(model_id)
+    if not m:
+        return None
+    return m["family"], int(m["major"]), int(m["minor"] or 0)
+
+
+def _key_for(family: str, major: int, minor: int) -> str:
+    return f"claude-{family}-{major}.{minor}" if minor else f"claude-{family}-{major}"
+
+
+def _set_discovered(models: dict[str, dict]):
+    global _discovered, _discovered_loaded_at
+    for k in list(_discovered):
+        if k not in models:
+            AVAILABLE_MODELS.pop(k, None)
+    _discovered = models
+    for k, info in models.items():
+        if k not in _STATIC_KEYS:
+            AVAILABLE_MODELS[k] = info
+    _discovered_loaded_at = time.time()
+
+
+def _sync_discovered(force: bool = False):
+    """aws: 每 _DISCOVERED_TTL 秒从 Redis 同步一次其他 task 刷新的发现结果。"""
+    global _discovered_loaded_at
+    if not _REDIS_ENABLED or _overridden:
+        return
+    if not force and time.time() - _discovered_loaded_at < _DISCOVERED_TTL:
+        return
+    raw = _redis_get(_DISCOVERED_RK)
+    if raw:
+        try:
+            _set_discovered(json.loads(raw))
+            return
+        except (ValueError, TypeError):
+            pass
+    _discovered_loaded_at = time.time()
+
+
+def refresh_bedrock_models() -> dict:
+    """调用 Bedrock 列出当前账号/区域可用的 Claude 推理配置文件, 合并进模型目录。
+
+    - 优先使用与区域同地域前缀的跨区推理配置 (us.*), 否则 global.*
+    - 跳过 Claude 3 及 LEGACY 生命周期的模型
+    返回 {"added": [...新key], "total": N}
+    """
+    import boto3
+
+    region = settings.AWS_REGION
+    geo = region.split("-")[0]  # us-east-1 → us
+    client = boto3.client("bedrock", region_name=region)
+
+    # 基础模型生命周期 (LEGACY 不展示)
+    lifecycle: dict[str, str] = {}
+    fm = client.list_foundation_models(byProvider="anthropic")
+    for s in fm.get("modelSummaries", []):
+        lifecycle[s["modelId"]] = (s.get("modelLifecycle") or {}).get("status", "ACTIVE")
+
+    profiles = []
+    kwargs = {"typeEquals": "SYSTEM_DEFINED", "maxResults": 1000}
+    while True:
+        resp = client.list_inference_profiles(**kwargs)
+        profiles.extend(resp.get("inferenceProfileSummaries", []))
+        if not resp.get("nextToken"):
+            break
+        kwargs["nextToken"] = resp["nextToken"]
+
+    found: dict[str, dict] = {}
+    for p in profiles:
+        pid = p.get("inferenceProfileId", "")
+        prefix, _, base = pid.partition(".")
+        if not base.startswith("anthropic.") or p.get("status") != "ACTIVE":
+            continue
+        if prefix not in (geo, "global"):
+            continue
+        if lifecycle.get(base, "ACTIVE") == "LEGACY":
+            continue
+        parsed = _parse_claude_id(base)
+        if not parsed:
+            continue
+        family, major, minor = parsed
+        key = _key_for(family, major, minor)
+        # 同一模型同时有 us.* 与 global.* 时保留地域前缀版本 (与静态目录一致)
+        if key in found and found[key]["id"].startswith(f"{geo}."):
+            continue
+        name = f"Claude {family.capitalize()} {major}" + (f".{minor}" if minor else "")
+        found[key] = {
+            "id": pid,
+            "name": name,
+            "provider": "Anthropic",
+            "description": _FAMILY_DESC.get(family, "Anthropic Claude 模型"),
+            "context_window": "",
+            "max_output": "",
+            "tier": _FAMILY_TIER.get(family, "sonnet"),
+            "discovered": True,
+        }
+
+    # 当前活跃模型若已下线, 仍保留, 避免切换失效
+    active = _active_model_key
+    if active in _discovered and active not in found:
+        found[active] = _discovered[active]
+
+    before = set(AVAILABLE_MODELS)
+    _set_discovered(found)
+    _redis_set(_DISCOVERED_RK, json.dumps(found, ensure_ascii=False))
+    added = sorted(set(AVAILABLE_MODELS) - before)
+    return {"added": added, "total": len(AVAILABLE_MODELS)}
+
+
+def _sort_key(item: tuple[str, dict]):
+    key, info = item
+    parsed = _parse_claude_id(info["id"])
+    if info.get("provider") == "Anthropic" and parsed:
+        family, major, minor = parsed
+        return (0, -major, -minor, _FAMILY_RANK.get(family, 9), key)
+    return (1, 0, 0, 0, key)
+
+
 # 当前活跃模型 (运行时可切换)。本进程缓存; aws 下以 Redis 为权威源。
 _active_model_key: str = "claude-sonnet-4.6"
 _runtime_max_tokens: int = 0  # 0 = use settings default
@@ -160,6 +308,8 @@ def get_active_model_key() -> str:
     global _active_model_key
     if not _overridden:
         val = _redis_get(_MODEL_KEY_RK)
+        if val and val not in AVAILABLE_MODELS:
+            _sync_discovered(force=True)  # 可能是其他 task 刚刷新出的新模型
         if val and val in AVAILABLE_MODELS:
             _active_model_key = val
     return _active_model_key
@@ -168,6 +318,8 @@ def get_active_model_key() -> str:
 def set_active_model_key(key: str) -> bool:
     """切换全局活跃模型, 写入 Redis (aws) + 本进程缓存。"""
     global _active_model_key
+    if key not in AVAILABLE_MODELS:
+        _sync_discovered(force=True)
     if key not in AVAILABLE_MODELS:
         return False
     _active_model_key = key
@@ -195,11 +347,19 @@ def set_runtime_max_tokens(value: int):
     _redis_set(_MAX_TOKENS_RK, str(value))
 
 
-def apply_overrides(model_key: str | None = None, max_tokens: int | None = None):
+def apply_overrides(model_key: str | None = None, max_tokens: int | None = None,
+                    model_id: str | None = None):
     """在 Runtime 进程内应用 ECS 下发的模型/上限。置 _overridden=True 后该进程
-    以这些值为准, 不再读 Redis (Runtime 无 Redis 连接)。"""
+    以这些值为准, 不再读 Redis (Runtime 无 Redis 连接)。
+    model_id: 刷新发现的新模型 Runtime 目录里没有, 依据 ECS 下发的 ID 临时登记。"""
     global _active_model_key, _runtime_max_tokens, _overridden
     applied = False
+    if model_key and model_key not in AVAILABLE_MODELS and model_id and _parse_claude_id(model_id):
+        family = _parse_claude_id(model_id)[0]
+        AVAILABLE_MODELS[model_key] = {
+            "id": model_id, "name": model_key, "provider": "Anthropic", "description": "",
+            "tier": _FAMILY_TIER.get(family, "sonnet"), "discovered": True,
+        }
     if model_key and model_key in AVAILABLE_MODELS:
         _active_model_key = model_key
         applied = True
@@ -245,9 +405,10 @@ def configure_bedrock_env(model_key: str | None = None) -> str:
 
 def list_available_models() -> list[dict]:
     """列出所有可用模型"""
+    _sync_discovered()
     active = get_active_model_key()
     result = []
-    for key, info in AVAILABLE_MODELS.items():
+    for key, info in sorted(AVAILABLE_MODELS.items(), key=_sort_key):
         result.append({
             "key": key,
             "id": info["id"],
@@ -257,5 +418,6 @@ def list_available_models() -> list[dict]:
             "context_window": info.get("context_window", ""),
             "max_output": info.get("max_output", ""),
             "is_active": key == active,
+            "discovered": bool(info.get("discovered")),
         })
     return result

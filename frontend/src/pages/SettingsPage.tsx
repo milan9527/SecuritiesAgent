@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Settings, Cpu, Database, Check, Sliders } from 'lucide-react'
+import { Settings, Cpu, Database, Check, Sliders, RefreshCw } from 'lucide-react'
 import api from '../services/api'
 import toast from 'react-hot-toast'
 
@@ -17,6 +17,7 @@ export default function SettingsPage() {
   const [maxTokens, setMaxTokens] = useState(16384)
   const [sources, setSources] = useState<any[]>([])
   const [switching, setSwitching] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [notifyEmail, setNotifyEmail] = useState('')
   const [userEmail, setUserEmail] = useState('')
   const [sesStatus, setSesStatus] = useState<{ verified: boolean; status: string }>({ verified: false, status: '' })
@@ -55,6 +56,20 @@ export default function SettingsPage() {
       toast.error(err.response?.data?.detail || '切换失败')
     }
     setSwitching(false)
+  }
+
+  const handleRefreshModels = async () => {
+    setRefreshing(true)
+    try {
+      const r = await api.post('/api/settings/models/refresh')
+      setModels(r.data.models || [])
+      setActiveModel(r.data.active || '')
+      const added: string[] = r.data.added || []
+      toast.success(added.length ? `已从 Bedrock 发现 ${added.length} 个新模型` : '模型列表已是最新')
+    } catch (err: any) {
+      toast.error(err.response?.data?.detail || '刷新失败')
+    }
+    setRefreshing(false)
   }
 
   const handleUpdateMaxTokens = async (value: number) => {
@@ -122,10 +137,21 @@ export default function SettingsPage() {
 
       {/* LLM模型切换 */}
       <div className="card">
-        <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-          <Cpu className="w-5 h-5 text-blue-400" />
-          LLM 模型
-        </h2>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+            <Cpu className="w-5 h-5 text-blue-400" />
+            LLM 模型
+          </h2>
+          <button
+            onClick={handleRefreshModels}
+            disabled={refreshing}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-surface-hover border border-surface-border text-gray-300 hover:text-white disabled:opacity-60"
+            title="从 Bedrock 拉取最新 Claude 模型"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? '刷新中...' : '刷新模型'}
+          </button>
+        </div>
         <p className="text-xs text-gray-500 mb-4">选择 Agent 及全平台 LLM 调用使用的模型，设置全局生效（所有后端实例与 Agent Runtime）。</p>
         <div className="max-w-xl">
           <label className="block text-xs text-gray-500 mb-1.5">当前模型</label>
@@ -138,7 +164,7 @@ export default function SettingsPage() {
             >
               {models.map((m: any) => (
                 <option key={m.key} value={m.key} className="bg-surface-dark text-gray-100">
-                  {m.name} · {m.provider} (CTX {m.context_window} / OUT {m.max_output})
+                  {m.name} · {m.provider}{m.context_window ? ` (CTX ${m.context_window} / OUT ${m.max_output})` : ''}{m.discovered ? ' · 新' : ''}
                 </option>
               ))}
             </select>
@@ -152,6 +178,7 @@ export default function SettingsPage() {
                   <Check className="w-3.5 h-3.5 text-green-400" />
                   <span className="text-sm font-medium text-white">{cur.name}</span>
                   <span className="text-[10px] px-1.5 py-0.5 bg-surface-dark rounded text-gray-500">{cur.provider}</span>
+                  {cur.discovered && <span className="text-[10px] px-1.5 py-0.5 bg-blue-900/30 rounded text-blue-400">Bedrock 自动发现</span>}
                 </div>
                 <p className="text-[11px] text-gray-500 mt-1.5">{cur.description}</p>
                 <p className="text-[9px] text-gray-700 font-mono mt-1">{cur.id}</p>

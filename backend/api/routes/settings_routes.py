@@ -3,13 +3,15 @@
 """
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from db.models import User
 from api.auth import get_current_user
 from agents.model_loader import (
     list_available_models, set_active_model_key, get_active_model_key,
-    get_runtime_max_tokens, set_runtime_max_tokens,
+    get_runtime_max_tokens, set_runtime_max_tokens, refresh_bedrock_models,
 )
 from agents.skills.market_data_skill import list_market_data_sources
 
@@ -28,6 +30,21 @@ class UpdateMaxTokensRequest(BaseModel):
 async def get_models(current_user: User = Depends(get_current_user)):
     """获取可用LLM模型列表"""
     return {
+        "models": list_available_models(),
+        "active": get_active_model_key(),
+        "max_tokens": get_runtime_max_tokens(),
+    }
+
+
+@router.post("/models/refresh")
+async def refresh_models(current_user: User = Depends(get_current_user)):
+    """从 Bedrock 拉取最新 Claude 模型列表并合并到模型目录"""
+    try:
+        res = await asyncio.to_thread(refresh_bedrock_models)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"拉取 Bedrock 模型失败: {str(e)[:200]}")
+    return {
+        **res,
         "models": list_available_models(),
         "active": get_active_model_key(),
         "max_tokens": get_runtime_max_tokens(),
