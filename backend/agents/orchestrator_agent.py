@@ -400,6 +400,9 @@ def _build_options(session_id: str = "default", actor_id: str = "system", prompt
             "CLAUDE_CONFIG_DIR": config_dir,  # 会话历史落 EFS, 跨容器持久
             "AGENT_WORKSPACE": workspace,     # 产出物持久化目录 (EFS), 供 agent/脚本引用
             **_subprocess_env_without_otel(),
+            # 工具数多时 CLI 默认延迟加载 MCP 工具 schema (需先 ToolSearch); 模型常跳过这步直接调用,
+            # 参数靠猜 → 校验失败重试。全部预加载 (schema 随系统提示一起被缓存)。
+            "ENABLE_TOOL_SEARCH": "false",
         },
         # 浏览器快照/截图等 MCP 工具返回体很大, 默认 1MB stdout 缓冲会溢出 → 调到 32MB
         max_buffer_size=32 * 1024 * 1024,
