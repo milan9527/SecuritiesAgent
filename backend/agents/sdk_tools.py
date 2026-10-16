@@ -19,7 +19,28 @@ import asyncio
 import contextvars
 from typing import Any, Callable
 
-from claude_agent_sdk import tool, create_sdk_mcp_server
+import inspect
+import re
+from claude_agent_sdk import tool as _sdk_tool, create_sdk_mcp_server
+from claude_agent_sdk import _python_type_to_json_schema
+
+
+def tool(name: str, description: str, input_schema: dict, *a, **kw):
+    """包装 SDK @tool: SDK 把 {"k": type} 简写里的每个字段都标为 required,
+    但这里大多数参数是用 args.get("k", 默认值) 读取的可选参数 —— 模型被迫猜测/补齐
+    (如行情工具缺 source 就报校验错重试)。按函数体推断: 以 args["k"] 读取的为必填, 其余可选。"""
+    def deco(fn):
+        schema = input_schema
+        if isinstance(input_schema, dict) and "properties" not in input_schema:
+            src = inspect.getsource(fn)
+            required = [k for k in input_schema if re.search(r"args\[\s*['\"]%s['\"]\s*\]" % re.escape(k), src)]
+            schema = {
+                "type": "object",
+                "properties": {k: _python_type_to_json_schema(t) for k, t in input_schema.items()},
+                "required": required,
+            }
+        return _sdk_tool(name, description, schema, *a, **kw)(fn)
+    return deco
 
 # 当前 agent 运行所属用户 (actor_id), 在 run_orchestrator_* 入口处设置。
 # 持久化类工具据此把产出物 (策略/自选股) 写到正确用户名下。

@@ -161,12 +161,43 @@ def _stream_local(prompt: str, session_id: str, user_id: str):
         yield evt
 
 
+def _runtime_session_id(session_id: str) -> str:
+    """AgentCore 要求 runtimeSessionId >= 33 字符; 短 id 补齐 (预热与正式调用须一致)。"""
+    if len(session_id) < 33:
+        session_id = (session_id + "-" + ("0" * 33))[:48]
+    return session_id
+
+
+def warmup_runtime_session(session_id: str, user_id: str) -> bool:
+    """预热会话: 提前拉起该 session 的 Runtime microVM (冷启动 5~20s),
+    用户发第一条消息时直接命中热实例。失败静默忽略。"""
+    agent_arn = _get_agent_arn()
+    if not agent_arn:
+        return False
+    try:
+        client = boto3.client("bedrock-agentcore", region_name=settings.AWS_REGION,
+                              config=BotoConfig(read_timeout=60, connect_timeout=10))
+        resp = client.invoke_agent_runtime(
+            agentRuntimeArn=agent_arn,
+            runtimeSessionId=_runtime_session_id(session_id),
+            runtimeUserId=user_id,
+            contentType="application/json",
+            payload=json.dumps({"warmup": True}).encode("utf-8"),
+        )
+        body = resp.get("response")
+        if hasattr(body, "read"):
+            body.read()
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"[RuntimeClient] warmup failed: {str(e)[:200]}")
+        return False
+
+
 def _stream_runtime(agent_arn: str, prompt: str, session_id: str, user_id: str):
     """经 AgentCore Runtime 流式调用: payload.stream=True, 读取 SSE StreamingBody。"""
     client = boto3.client("bedrock-agentcore", region_name=settings.AWS_REGION,
                           config=BotoConfig(read_timeout=900, connect_timeout=10))
-    if len(session_id) < 33:
-        session_id = (session_id + "-" + ("0" * 33))[:48]
+    session_id = _runtime_session_id(session_id)
 
     ov, r = _global_llm_overrides(prompt)
     if r:
@@ -221,8 +252,7 @@ def _invoke_runtime(agent_arn: str, prompt: str, session_id: str, user_id: str) 
     # Session ID must be >= 33 chars for AgentCore Runtime.
     # 确定性补齐: 同一 session_id 每次得到相同结果, 保证多轮对话落到同一 Runtime session。
     # 先补齐再构建 payload, 保证 runtimeSessionId 与 payload 内的 session_id 一致。
-    if len(session_id) < 33:
-        session_id = (session_id + "-" + ("0" * 33))[:48]
+    session_id = _runtime_session_id(session_id)
 
     payload = json.dumps({
         "prompt": prompt,

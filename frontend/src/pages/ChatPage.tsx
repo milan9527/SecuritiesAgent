@@ -97,6 +97,9 @@ export default function ChatPage() {
 
   useEffect(() => { refreshSessions() }, [refreshSessions])
 
+  // 预热当前会话的 Agent 实例 (冷启动 5~20s), 用户发第一条消息时直接命中热实例
+  useEffect(() => { api.post('/api/chat/warmup', { session_id: sessionId }).catch(() => {}) }, [sessionId])
+
   const loadSession = async (sid: string) => {
     try {
       const res = await api.get(`/api/chat/history?session_id=${sid}&limit=100`)

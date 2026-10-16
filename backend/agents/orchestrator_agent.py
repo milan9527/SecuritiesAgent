@@ -700,6 +700,10 @@ async def invoke(payload: dict):
       text/event-stream (SSE) 逐事件推送 (前端实时显示思考/工具/子Agent/正文)。
     - 否则 → 阻塞执行, 返回完整 JSON (定期任务等非交互场景用)。
     """
+    if payload.get("warmup"):
+        # 会话预热: 仅为提前拉起 microVM, 不调用模型
+        return {"ok": True, "warmup": True}
+
     prompt = payload.get("prompt", "你好")
     session_id = payload.get("session_id", "default")
     user_id = payload.get("user_id", "anonymous")

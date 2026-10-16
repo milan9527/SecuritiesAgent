@@ -119,6 +119,19 @@ async def get_chat_sessions(
     } for a in aggs]}
 
 
+class WarmupRequest(BaseModel):
+    session_id: str
+
+
+@router.post("/warmup")
+async def warmup_session(request: WarmupRequest, current_user: User = Depends(get_current_user)):
+    """前端打开/新建会话时调用: 后台预热该会话的 Agent Runtime 实例, 立即返回。"""
+    from agents.runtime_client import warmup_runtime_session
+    asyncio.get_running_loop().run_in_executor(
+        None, warmup_runtime_session, request.session_id, str(current_user.id))
+    return {"ok": True}
+
+
 @router.post("/", response_model=ChatResponse)
 async def chat_with_agent(
     request: ChatRequest,
