@@ -56,12 +56,10 @@ async def init_db():
         "ALTER TABLE watchlist_items ADD COLUMN IF NOT EXISTS source VARCHAR(10) DEFAULT 'manual' NOT NULL",
         # 唯一约束改为含 source (人工/AI 同股票可共存)
         "ALTER TABLE watchlist_items DROP CONSTRAINT IF EXISTS uq_watchlist_stock_pool",
+        # 该约束无 IF NOT EXISTS, 第二次起会报已存在 — 独立事务保证不影响后续迁移
         "ALTER TABLE watchlist_items ADD CONSTRAINT uq_watchlist_stock_pool_src "
         "UNIQUE (watchlist_id, stock_code, pool_type, source)",
         "ALTER TABLE watchlist_items DROP CONSTRAINT IF EXISTS uq_watchlist_stock",
-        # 该约束无 IF NOT EXISTS, 第二次起会报已存在 — 独立事务保证不影响后续迁移
-        "ALTER TABLE watchlist_items ADD CONSTRAINT uq_watchlist_stock_pool "
-        "UNIQUE (watchlist_id, stock_code, pool_type)",
         # 量化策略: 应用范围 + 自动执行 (合并交易策略/量化模块)
         "ALTER TABLE quant_strategies ADD COLUMN IF NOT EXISTS apply_scope VARCHAR(20) DEFAULT 'watchlist'",
         "ALTER TABLE quant_strategies ADD COLUMN IF NOT EXISTS apply_target VARCHAR(100) DEFAULT ''",

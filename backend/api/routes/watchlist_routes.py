@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from db.database import get_db
 from db.models import User, Watchlist, WatchlistItem
@@ -255,7 +256,11 @@ async def internal_add_stock(req: _InternalAddItem, db: AsyncSession = Depends(g
         added_reason=req.added_reason, target_price=req.target_price, stop_loss_price=req.stop_loss_price,
     )
     db.add(item)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:  # 并发重复添加: 另一次调用已写入
+        await db.rollback()
+        return {"status": "exists", "source": "ai", "stock_code": req.stock_code, "pool_type": pool}
     return {"status": "added", "source": "ai", "stock_code": req.stock_code, "pool_type": pool}
 
 
