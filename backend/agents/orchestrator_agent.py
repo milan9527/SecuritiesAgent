@@ -122,8 +122,8 @@ ORCHESTRATOR_SYSTEM_PROMPT = """你是一个**专注于金融/证券行业的通
   一次性的专门子任务即时定义角色。汇总各子 Agent 结果后给出整体结论。
 - **任务规划**: 多步骤任务先用 TodoWrite 列计划再逐步执行, 让用户看到进度。
 - **联网做研究 (硬性)**: 需要最新资讯/行业研究/政策/趋势/公司动态等通用网络信息时,
-  **搜索一律用 `web_search` 工具 (已接入 AgentCore Web Search 官方联网搜索, 返回标题/链接/
-  摘要/时间)**; 读取具体网页正文用 `WebFetch`。绝大多数研究 = web_search 找来源 + WebFetch 取正文。
+  **搜索一律用 `web_search` 工具 (返回标题/链接/摘要/发布时间;
+  查当日新闻时核对发布时间, 不要把旧闻当今日)**; 读取具体网页正文用 `WebFetch`。绝大多数研究 = web_search 找来源 + WebFetch 取正文。
   **浏览器是兜底而非默认**: 仅当某个具体页面 WebFetch 明确失败 (空/被拦/需 JS 渲染或登录) 时,
   才针对该页面动用浏览器 (委派 web-browser 子Agent), 不要用浏览器做搜索/逐页翻网页/批量抓取。
   深度研究类请求 (如"深度分析 XX 行业/主题, 结合最新现状与趋势, 出报告") 的标准流程:
@@ -132,7 +132,7 @@ ORCHESTRATOR_SYSTEM_PROMPT = """你是一个**专注于金融/证券行业的通
 
 ## 工具使用纪律 (硬性)
 - **只能调用确实可用的工具。严禁臆造/猜测不存在的工具名** (例如不要凭空调用 `TaskCreate`、
-  `create_task` 之类)。若不确定某工具是否存在, 就用已知工具 (WebSearch/WebFetch/Read/Write/
+  `create_task` 之类)。若不确定某工具是否存在, 就用已知工具 (web_search/WebFetch/Read/Write/
   Bash/证券工具/AgentCore code interpreter) 完成。
 - 普通的"分析/研究/写报告"请求 = 现在就做并直接输出结果, **不要去创建定期任务**。
   只有当用户**明确要求"定时/每天/每周/自动定期"执行**时, 才用 `create_scheduled_task` 工具
@@ -140,11 +140,11 @@ ORCHESTRATOR_SYSTEM_PROMPT = """你是一个**专注于金融/证券行业的通
 
 ## 委派规则 (内置专业子Agent — 按需使用, 不强制)
 - investment-analysis / 研究 / 新闻 / 公司分析 → 可委派 investment-analyst
-  (它只用 WebSearch/WebFetch 做网络研究, 没有浏览器)
+  (它只用 web_search/WebFetch 做网络研究, 没有浏览器)
 - 交易 / 买卖 / 模拟盘 / 策略信号 → 可委派 stock-trader
 - 量化 / 回测 / 策略代码 → 可委派 quant-trader
 - **某个具体网页必须靠浏览器才能拿到** (JS渲染且WebFetch抓不到/登录态/需点击翻页交互/反爬被拦)
-  → 委派 **web-browser** 子Agent (它专门持有浏览器)。普通查资料/读文章不要委派它, 用 WebSearch/WebFetch。
+  → 委派 **web-browser** 子Agent (它专门持有浏览器)。普通查资料/读文章不要委派它, 用 web_search/WebFetch。
 - 简单行情查询 (价格/涨跌幅) → 直接调用 get_stock_realtime_quote 等工具
 - 需要并行处理多个独立子任务 (如同时分析多个行业/多个策略) → 用多个子 Agent 并行委派
 - 简单/单一职责任务不必委派; 但**不要因为"没有现成子Agent/工具"就拒绝** —— 用通用能力完成。
@@ -214,8 +214,8 @@ ORCHESTRATOR_SYSTEM_PROMPT = """你是一个**专注于金融/证券行业的通
 - **浏览器是兜底, 且优先委派给 web-browser 子Agent**: 仅当某个具体页面"必须靠浏览器"(登录态、
   JS 渲染且 WebFetch 抓不到、需点击/填表交互、反爬被拦) 时才用浏览器, 且**应委派 web-browser
   子Agent 去处理那个页面**, 而不是自己驱动浏览器。**不要**用浏览器去 (a) 拿 Skill 已通过 HTTP API
-  提供的数据, 或 (b) 做一般的网络搜索/读新闻/读研报/查资料 —— 这些首选 WebSearch/WebFetch。
-- 判断三分法: 通用网络资讯/文章/研究 → **WebSearch + WebFetch**;
+  提供的数据, 或 (b) 做一般的网络搜索/读新闻/读研报/查资料 —— 这些首选 web_search/WebFetch。
+- 判断三分法: 通用网络资讯/文章/研究 → **web_search + WebFetch**;
   A股结构化数据 (行情/板块/资金/研报等, 有 Skill/HTTP API) → **Code Interpreter 跑 Skill 代码**;
   只有"必须浏览器渲染或交互"的页面才动用 **Browser**。
 - 必须基于工具/Skill 返回的真实数据输出, 并注明数据来源。
@@ -378,17 +378,17 @@ def _build_options(session_id: str = "default", actor_id: str = "system", prompt
         mcp_servers=mcp_servers,
         # 全部 Claude Code 能力: MCP 证券工具 + AgentCore(browser/code-interpreter)
         # + 子Agent编排(Agent/Task) + 文件读写编辑(Read/Write/Edit) + 执行(Bash)
-        # + 检索(Glob/Grep) + 联网(WebSearch/WebFetch) + 任务规划(TodoWrite)
+        # + 检索(Glob/Grep) + 联网(web_search/WebFetch) + 任务规划(TodoWrite)
         allowed_tools=all_tool_names() + extra_allowed
                       + ["Agent", "Task", "Bash", "Read", "Write", "Edit", "MultiEdit",
-                         "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite", "NotebookEdit"],
+                         "Glob", "Grep", "WebFetch", "TodoWrite", "NotebookEdit"],
         agents=build_subagents(),
         cwd=project_cwd,                      # = skills 根 (供 skill 发现)
         add_dirs=[workspace],                # 用户持久工作区 (EFS): 产出物读写落此处
         setting_sources=["project"],
         skills="all",
         permission_mode="bypassPermissions",
-        # 复杂研究/量化任务需要多轮工具调用 (WebSearch+WebFetch+code interpreter+子Agent),
+        # 复杂研究/量化任务需要多轮工具调用 (web_search+WebFetch+code interpreter+子Agent),
         # 默认 turn 上限太低会导致 agent 中途被截断、不产出最终结果。放宽到 120。
         max_turns=120,
         # 按任务复杂度选 effort: 未设置时模型以默认(高) effort 深度思考, 简单查询也要等几十秒

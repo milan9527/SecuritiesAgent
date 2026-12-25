@@ -28,22 +28,34 @@ def _extract_text(html: str) -> str:
     return text
 
 
+def search_eastmoney_news(keyword: str, count: int = 10, sort: str = "default") -> list[dict]:
+    """东方财富网新闻搜索。sort: default(相关度) / time(最新, 匹配较宽松)。请求或解析失败时抛异常。"""
+    param = {
+        "uid": "", "keyword": keyword, "type": ["cmsArticleWebOld"],
+        "client": "web", "clientType": "web", "clientVersion": "curr",
+        "param": {"cmsArticleWebOld": {"searchScope": "default", "sort": sort, "pageIndex": 1,
+                                       "pageSize": count, "preTag": "", "postTag": ""}},
+    }
+    resp = httpx.get("https://search-api-web.eastmoney.com/search/jsonp",
+                     params={"cb": "jQuery", "param": json.dumps(param, ensure_ascii=False)},
+                     headers=HEADERS, timeout=15)
+    text = resp.text
+    data = json.loads(text[text.index('(') + 1:text.rindex(')')])
+    articles = (data.get("result") or {}).get("cmsArticleWebOld") or []
+    if isinstance(articles, dict):
+        articles = articles.get("list") or []
+    return [{
+        "title": re.sub(r"</?em>", "", a.get("title", "")),
+        "url": a.get("url", ""),
+        "date": a.get("date", ""),
+        "source": "东方财富",
+        "summary": re.sub(r"</?em>", "", a.get("content", ""))[:200],
+    } for a in articles[:count]]
+
+
 def _crawl_eastmoney_news(keyword: str, count: int = 10) -> list[dict]:
-    """东方财富网新闻搜索"""
-    url = f"https://search-api-web.eastmoney.com/search/jsonp?cb=jQuery&param=%7B%22uid%22%3A%22%22%2C%22keyword%22%3A%22{keyword}%22%2C%22type%22%3A%5B%22cmsArticleWebOld%22%5D%2C%22client%22%3A%22web%22%2C%22clientType%22%3A%22web%22%2C%22clientVersion%22%3A%22curr%22%2C%22param%22%3A%7B%22cmsArticleWebOld%22%3A%7B%22searchScope%22%3A%22default%22%2C%22sort%22%3A%22default%22%2C%22pageIndex%22%3A1%2C%22pageSize%22%3A{count}%2C%22preTag%22%3A%22%22%2C%22postTag%22%3A%22%22%7D%7D%7D"
     try:
-        resp = httpx.get(url, headers=HEADERS, timeout=15)
-        text = resp.text
-        json_str = text[text.index('(') + 1:text.rindex(')')]
-        data = json.loads(json_str)
-        articles = data.get("result", {}).get("cmsArticleWebOld", {}).get("list", [])
-        return [{
-            "title": a.get("title", "").replace("<em>", "").replace("</em>", ""),
-            "url": a.get("url", ""),
-            "date": a.get("date", ""),
-            "source": "东方财富",
-            "summary": a.get("content", "")[:200],
-        } for a in articles[:count]]
+        return search_eastmoney_news(keyword, count)
     except Exception as e:
         return [{"error": f"东方财富爬取失败: {str(e)[:100]}"}]
 

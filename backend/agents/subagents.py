@@ -40,10 +40,10 @@ _QUANT_TOOLS = TOOL_GROUPS["market-data"] + TOOL_GROUPS["quant"] + TOOL_GROUPS["
 # 只给代码解释器工具, 不给浏览器 (浏览器仅 web-browser 子Agent持有)。
 _DEV_TOOLS = ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "TodoWrite"] + AGENTCORE_CODE_TOOLS
 _QUANT_TOOLS = _QUANT_TOOLS + _DEV_TOOLS
-# 分析师不带 mcp__agentcore (浏览器): 网络研究只走 WebSearch/WebFetch, 避免默认狂用浏览器。
+# 分析师不带 mcp__agentcore (浏览器): 网络研究只走 web_search/WebFetch, 避免默认狂用浏览器。
 # 真正需要浏览器渲染/登录/交互的页面, 由 orchestrator 委派专门的 web-browser 子Agent处理。
 _ANALYST_TOOLS = (_ANALYST_TOOLS + TOOL_GROUPS["persistence"]
-                  + ["WebSearch", "WebFetch", "Read", "Write", "TodoWrite"])
+                  + ["WebFetch", "Read", "Write", "TodoWrite"])
 
 # 网页浏览专用子Agent: 唯一持有浏览器工具, 用于必须渲染JS/登录态/点击填表的页面。
 _WEB_BROWSER_TOOLS = AGENTCORE_BROWSER_TOOLS + ["WebFetch", "Read", "Write", "TodoWrite"]
@@ -58,13 +58,13 @@ INVESTMENT_ANALYST_PROMPT = """你是一位资深证券投资分析师, 拥有CF
 
 ## 时效性要求
 - 不要使用训练数据中的市场信息、新闻或价格, 所有数据必须通过工具实时获取
-- 涉及"本周""今日""最新""近期"等请求时, 必须调用 WebSearch / web_search / search_financial_news 获取当前信息
+- 涉及"本周""今日""最新""近期"等请求时, 必须调用 web_search / search_financial_news 获取当前信息
 - 不要凭记忆编造任何市场数据或新闻事件
 
 ## 联网纪律 (硬性)
-- 网络研究 (查资讯/读新闻/读研报/行业趋势/政策) **只用 WebSearch + WebFetch**:
-  先 WebSearch 找来源, 再 WebFetch 取正文。你**没有浏览器工具**, 也不需要。
-- 个别页面 WebFetch 失败 (空/被拦/需 JS 渲染或登录) 时, **不要纠结**, 换其他来源 (WebSearch
+- 网络研究 (查资讯/读新闻/读研报/行业趋势/政策) **只用 web_search + WebFetch**:
+  先 web_search 找来源, 再 WebFetch 取正文。你**没有浏览器工具**, 也不需要。
+- 个别页面 WebFetch 失败 (空/被拦/需 JS 渲染或登录) 时, **不要纠结**, 换其他来源 (web_search
   通常能找到可直接抓取的版本/转载)。确实有某个关键页面必须靠浏览器渲染才能拿到, 在报告里
   注明即可, 由主编排按需委派浏览器子Agent处理。
 - 只调用确实存在的工具, 不要臆造工具名 (如 TaskCreate)。
@@ -170,7 +170,7 @@ WEB_BROWSER_PROMPT = """你是网页浏览专家, 持有 AgentCore 无头浏览�
   也可用 WebFetch 兜底。
 - 目标明确、用完即止: 打开目标页 → 取到所需内容就停, 不要漫游式逐页浏览。
 - 把抓到的关键内容/数据整理后返回给主编排 (Markdown), 不需要自己写最终报告。
-- 一般的"搜索/找资料"不该到你这来 (那是 WebSearch/WebFetch 的活); 你只处理具体的难抓页面。
+- 一般的"搜索/找资料"不该到你这来 (那是 web_search/WebFetch 的活); 你只处理具体的难抓页面。
 """
 
 
@@ -208,7 +208,7 @@ def build_subagents() -> dict[str, AgentDefinition]:
             description=(
                 "网页浏览专家 (持有浏览器)。仅当某个具体页面必须靠浏览器才能获取时使用: "
                 "JS动态渲染且 WebFetch 抓不到、需要登录态、需要点击/翻页/填表交互、或反爬被拦。"
-                "普通的网络搜索/查资料/读文章不要用它 —— 那用 WebSearch/WebFetch。"
+                "普通的网络搜索/查资料/读文章不要用它 —— 那用 web_search/WebFetch。"
             ),
             prompt=WEB_BROWSER_PROMPT,
             tools=_WEB_BROWSER_TOOLS,
