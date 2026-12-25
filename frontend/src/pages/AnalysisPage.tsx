@@ -162,7 +162,7 @@ export default function AnalysisPage() {
         <h2 className="text-sm font-semibold text-gray-400 mb-3 flex items-center gap-2">
           <TrendingUp className="w-4 h-4" /> 快速技术分析
         </h2>
-        <div className="grid grid-cols-5 gap-3 items-end">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
           <div className="col-span-2">
             <label className="block text-xs text-gray-500 mb-1">搜索股票</label>
             <StockSearch
@@ -205,7 +205,7 @@ export default function AnalysisPage() {
                   </p>
                 </div>
               </div>
-              <div className="grid grid-cols-4 md:grid-cols-8 gap-2 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2 text-xs">
                 {[
                   { l: '今开', v: quote.open?.toFixed(2) }, { l: '昨收', v: quote.prev_close?.toFixed(2) },
                   { l: '最高', v: quote.high?.toFixed(2) }, { l: '最低', v: quote.low?.toFixed(2) },

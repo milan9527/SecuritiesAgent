@@ -118,7 +118,7 @@ export default function SchedulerPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-white flex items-center gap-2">
           <Clock className="w-6 h-6 text-accent-gold" /> 定期任务
         </h1>
@@ -160,13 +160,13 @@ export default function SchedulerPage() {
             {/* 编辑模式 */}
             {editingId === t.id ? (
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <h3 className="text-sm font-semibold text-accent-gold flex items-center gap-2">
                     <Edit3 className="w-4 h-4" /> 编辑任务
                   </h3>
                   <button onClick={() => setEditingId(null)} className="text-gray-500 hover:text-white"><X className="w-4 h-4" /></button>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[10px] text-gray-500 mb-1 block">任务名称</label>
                     <input className="input-field text-sm" value={editForm.name}
@@ -228,7 +228,7 @@ export default function SchedulerPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-3 text-xs mb-3">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs mb-3">
                   <div className="bg-surface-hover rounded p-2">
                     <p className="text-gray-600">Agent提示词</p>
                     <p className="text-gray-400 mt-1 line-clamp-2">{t.prompt?.slice(0, 80)}</p>

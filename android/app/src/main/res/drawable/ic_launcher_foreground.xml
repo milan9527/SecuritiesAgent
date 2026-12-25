@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- K 线 + 上升趋势线 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#22C55E" android:pathData="M36,54h8v18h-8zM39,48h2v30h-2z" />
+    <path android:fillColor="#EF4444" android:pathData="M50,46h8v20h-8zM53,40h2v32h-2z" />
+    <path android:fillColor="#EF4444" android:pathData="M64,36h8v20h-8zM67,30h2v32h-2z" />
+    <path android:strokeColor="#D4A843" android:strokeWidth="3" android:strokeLineCap="round"
+        android:strokeLineJoin="round" android:pathData="M32,46L46,38L56,34L74,26" />
+</vector>

@@ -1,9 +1,10 @@
-import { NavLink, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import {
   LayoutDashboard, TrendingUp, Briefcase,
   BarChart3, MessageSquare, Puzzle, LogOut, Bot,
-  FileSearch, Settings, FolderOpen, Clock, FolderOutput,
+  FileSearch, Settings, FolderOpen, Clock, FolderOutput, Menu,
 } from 'lucide-react'
 
 const navItems = [
@@ -23,6 +24,10 @@ const navItems = [
 export default function Layout({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuthStore()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const [menuOpen, setMenuOpen] = useState(false) // 仅小屏: 侧边栏收为抽屉
+
+  useEffect(() => setMenuOpen(false), [pathname])
 
   const handleLogout = () => {
     logout()
@@ -30,9 +35,21 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex flex-col lg:flex-row h-dvh overflow-hidden">
+      {/* 小屏顶栏 */}
+      <header className="lg:hidden flex items-center gap-3 h-12 px-3 flex-shrink-0 bg-surface-card border-b border-surface-border">
+        <button onClick={() => setMenuOpen(true)} aria-label="打开菜单" className="p-2 -ml-1 text-gray-300">
+          <Menu className="w-5 h-5" />
+        </button>
+        <span className="text-sm font-medium text-white">
+          {navItems.find(({ to }) => to === pathname)?.label || '证券交易助手'}
+        </span>
+      </header>
+      {menuOpen && <div className="lg:hidden fixed inset-0 z-40 bg-black/60" onClick={() => setMenuOpen(false)} />}
+
       {/* 侧边栏 */}
-      <aside className="w-60 bg-surface-card border-r border-surface-border flex flex-col">
+      <aside className={`fixed inset-y-0 left-0 z-50 w-60 bg-surface-card border-r border-surface-border flex flex-col transition-transform lg:static lg:translate-x-0 ${
+        menuOpen ? 'translate-x-0' : '-translate-x-full invisible lg:visible'}`}>
         {/* Logo */}
         <div className="p-5 border-b border-surface-border">
           <div className="flex items-center gap-2">
@@ -80,8 +97,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* 主内容 */}
-      <main className="flex-1 overflow-y-auto bg-surface-dark">
-        <div className="p-6">{children}</div>
+      <main className="flex-1 min-h-0 min-w-0 overflow-y-auto bg-surface-dark">
+        <div className="p-3 sm:p-4 lg:p-6">{children}</div>
       </main>
     </div>
   )

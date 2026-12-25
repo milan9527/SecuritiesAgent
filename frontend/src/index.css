@@ -24,7 +24,7 @@
 
 @layer components {
   .card {
-    @apply bg-surface-card border border-surface-border rounded-xl p-5;
+    @apply bg-surface-card border border-surface-border rounded-xl p-3 sm:p-5;
   }
   .btn-primary {
     @apply bg-primary-500 hover:bg-primary-600 text-white font-medium px-4 py-2 rounded-lg transition-colors;
@@ -34,6 +34,15 @@
   }
   .input-field {
     @apply bg-surface-dark border border-surface-border rounded-lg px-3 py-2 text-gray-100 placeholder-gray-500 focus:outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 w-full;
+  }
+  /* 小屏: 表格保持单行, 在容器内横向滚动 */
+  @media (max-width: 767px) {
+    .overflow-x-auto table {
+      white-space: nowrap;
+    }
+    .report-container {
+      overflow-x: auto;
+    }
   }
   .stock-up {
     @apply text-accent-red;

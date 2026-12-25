@@ -143,7 +143,7 @@ export default function QuantPage() {
       {/* 回测 */}
       <div className="card">
         <h2 className="text-sm font-semibold text-gray-400 mb-3 flex items-center gap-2"><Play className="w-4 h-4 text-green-400" /> 策略回测</h2>
-        <div className="grid grid-cols-6 gap-3 items-end">
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
           <div>
             <label className="text-[10px] text-gray-500 mb-1 block">策略</label>
             <select className="input-field text-xs" value={backtestForm.strategy_id} onChange={e => setBacktestForm({ ...backtestForm, strategy_id: e.target.value })}>
@@ -227,7 +227,7 @@ export default function QuantPage() {
       {/* 应用到范围 (回测+信号) */}
       <div className="card">
         <h2 className="text-sm font-semibold text-gray-400 mb-3 flex items-center gap-2"><Target className="w-4 h-4 text-accent-gold" /> 应用策略到标的范围</h2>
-        <div className="grid grid-cols-4 gap-3 items-end">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
           <div>
             <label className="text-[10px] text-gray-500 mb-1 block">策略</label>
             <select className="input-field text-xs" value={applyForm.strategy_id} onChange={e => setApplyForm({ ...applyForm, strategy_id: e.target.value })}>

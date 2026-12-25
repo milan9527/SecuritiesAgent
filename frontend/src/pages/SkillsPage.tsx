@@ -140,7 +140,7 @@ export default function SkillsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-white flex items-center gap-2">
           <Puzzle className="w-6 h-6 text-accent-gold" /> Skill / MCP 管理
         </h1>
@@ -159,7 +159,7 @@ export default function SkillsPage() {
       {showImport && (
         <div className="card space-y-4">
           <h2 className="text-sm font-semibold text-white flex items-center gap-2"><Download className="w-4 h-4" /> 导入外部 Skill / MCP</h2>
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-3">
               <p className="text-xs text-gray-400">从URL导入 (GitHub / 网络地址)</p>
               <input className="input-field" value={importUrl} onChange={e => setImportUrl(e.target.value)}
@@ -208,7 +208,7 @@ export default function SkillsPage() {
 
           {/* 模板选择 */}
           {createMode === 'template' && !createForm.content && (
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               {SKILL_TEMPLATES.map(tpl => (
                 <button key={tpl.id} onClick={() => handleSelectTemplate(tpl)}
                   className={`text-left p-3 rounded-lg border transition-all ${selectedTemplate === tpl.id ? 'bg-primary-500/20 border-primary-500/50' : 'bg-surface-hover border-surface-border hover:border-primary-500/30'}`}>
@@ -222,7 +222,7 @@ export default function SkillsPage() {
           {/* 编辑表单 (模板选择后或AI生成后显示) */}
           {createForm.content && (
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <input className="input-field" value={createForm.name} onChange={e => setCreateForm({ ...createForm, name: e.target.value })} placeholder="skill-name (小写+连字符)" />
                 <input className="input-field" value={createForm.description} onChange={e => setCreateForm({ ...createForm, description: e.target.value })} placeholder="描述" />
               </div>
@@ -288,7 +288,7 @@ export default function SkillsPage() {
       {/* View Record Modal */}
       {viewRecord && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setViewRecord(null)}>
-          <div className="bg-surface-card border border-surface-border rounded-xl w-[750px] max-h-[85vh] overflow-hidden" onClick={e => e.stopPropagation()}>
+          <div className="bg-surface-card border border-surface-border rounded-xl w-[750px] max-w-[calc(100vw-2rem)] max-h-[85vh] overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between px-5 py-3 border-b border-surface-border">
               <div>
                 <h3 className="text-sm text-white font-semibold">{viewRecord.name}</h3>

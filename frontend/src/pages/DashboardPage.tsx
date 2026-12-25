@@ -47,7 +47,7 @@ export default function DashboardPage() {
 
       {/* 市场指数 */}
       {indices.length > 0 && (
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-3 gap-2 sm:gap-4">
           {indices.map((idx: any, i: number) => (
             <div key={i} className="card">
               <p className="text-xs text-gray-500">{idx.index_name || idx.name}</p>

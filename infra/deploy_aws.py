@@ -8,13 +8,17 @@
   python infra/deploy_aws.py status      # 查看线上状态
   python infra/deploy_aws.py frontend    # 构建前端 → S3 → CloudFront 失效
   python infra/deploy_aws.py backend     # 构建镜像 → ECR → AgentCore Runtime → ECS
+  python infra/deploy_aws.py android     # 构建签名 APK → S3 (签名密钥由环境变量传入, 见 android/README.md)
   python infra/deploy_aws.py all         # backend + frontend
 """
 from __future__ import annotations
 
 import base64
+import json
+import os
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +32,7 @@ REPO = f"{PROJECT}-backend"
 WEB_BUCKET = f"{PROJECT}-web-632930644527-us-east-1"
 DISTRIBUTION_ID = "E3HH2Q94JAJUMM"
 RUNTIME_ID = "SecuritiesTradingCcAgent-hupUVh2j1u"
+ANDROID_IMAGE = "stockagent-android-build"
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -101,12 +106,47 @@ def deploy_backend() -> None:
 
 def deploy_frontend() -> None:
     run("npm", "run", "build", cwd=ROOT / "frontend")
-    run("aws", "s3", "sync", "dist/", f"s3://{WEB_BUCKET}/", "--delete", "--region", REGION, cwd=ROOT / "frontend")
+    run("aws", "s3", "sync", "dist/", f"s3://{WEB_BUCKET}/", "--delete",
+        "--exclude", "android/*", "--region", REGION, cwd=ROOT / "frontend")  # android/ 存放安装包, 不随前端清理
+    invalidate("/*")
+
+
+def invalidate(path: str) -> None:
     client("cloudfront").create_invalidation(
         DistributionId=DISTRIBUTION_ID,
-        InvalidationBatch={"Paths": {"Quantity": 1, "Items": ["/*"]}, "CallerReference": str(time.time())},
+        InvalidationBatch={"Paths": {"Quantity": 1, "Items": [path]}, "CallerReference": str(time.time())},
     )
     print("  CloudFront 缓存失效已提交")
+
+
+def build_apk(*tasks: str) -> None:
+    """在容器内构建正式签名包。密钥文件只写入临时目录, 用完即删。"""
+    keystore = os.environ.get("ANDROID_KEYSTORE_BASE64")
+    if not keystore or not os.environ.get("ANDROID_KEY_PASSWORD"):
+        raise SystemExit("缺少签名密钥环境变量, 用法见 android/README.md")
+    run("docker", "build", "-q", "-t", ANDROID_IMAGE, "-", stdin=(ROOT / "android/Dockerfile").read_text())
+    cache = Path.home() / ".cache/stockagent-gradle"
+    cache.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "release.p12").write_bytes(base64.b64decode(keystore))
+        run("docker", "run", "--rm", "-u", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
+            "-e", "ANDROID_USER_HOME=/tmp/.android", "-e", "ANDROID_KEYSTORE=/keys/release.p12",
+            "-e", "ANDROID_KEY_PASSWORD", "-v", f"{tmp}:/keys:ro", "-v", f"{cache}:/tmp/gradle",
+            "-v", f"{ROOT / 'android'}:/work", ANDROID_IMAGE, "gradle", "--no-daemon", "-q",
+            "-Pandroid.aapt2FromMavenOverride=/usr/local/bin/aapt2", *tasks)
+
+
+def deploy_android() -> None:
+    build_apk(":app:assembleRelease")
+    version = json.loads((ROOT / "android/release.json").read_text())["versionName"]
+    apk = (ROOT / "android/app/build/outputs/apk/release/app-release.apk").read_bytes()
+    # 固定地址供下载页使用; 带版本号的副本用于回滚
+    for key in (f"android/stockagent-{version}.apk", "android/stockagent.apk"):
+        client("s3").put_object(
+            Bucket=WEB_BUCKET, Key=key, Body=apk, ContentType="application/vnd.android.package-archive",
+            ContentDisposition=f'attachment; filename="stockagent-{version}.apk"', CacheControl="no-cache")
+    invalidate("/android/*")
+    print(f"  已发布 Android {version} ({len(apk) // 1024} KB)")
 
 
 def status() -> None:
@@ -126,6 +166,7 @@ COMMANDS = {
     "status": (status,),
     "frontend": (deploy_frontend,),
     "backend": (deploy_backend,),
+    "android": (deploy_android,),
     "all": (deploy_backend, deploy_frontend),
 }
 

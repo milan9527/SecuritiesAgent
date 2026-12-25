@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">证券交易助手</string>
+    <string name="load_failed">网络连接失败，请检查网络后重试</string>
+    <string name="retry">重试</string>
+    <string name="saved">已保存</string>
+    <string name="save_failed">保存失败</string>
+    <string name="no_app">没有可用的应用打开此链接</string>
+</resources>

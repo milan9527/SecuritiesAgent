@@ -1,0 +1,45 @@
+plugins { id 'com.android.application' }
+
+def appVersion = new groovy.json.JsonSlurper().parse(rootProject.file('release.json'))
+def keystore = System.getenv('ANDROID_KEYSTORE')
+
+android {
+    namespace 'com.zhangwangshu.stockagent'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+
+    defaultConfig {
+        applicationId 'com.zhangwangshu.stockagent'
+        minSdk 26
+        targetSdk 35
+        versionCode appVersion.versionCode
+        versionName appVersion.versionName
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+    }
+    // 设备测试针对正式签名包运行
+    testBuildType 'release'
+    signingConfigs {
+        if (keystore) {
+            production {
+                storeFile file(keystore)
+                storePassword System.getenv('ANDROID_KEY_PASSWORD')
+                keyAlias 'stockagent'
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.debug' }
+        release { if (keystore) signingConfig signingConfigs.production }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}

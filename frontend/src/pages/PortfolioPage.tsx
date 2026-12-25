@@ -69,7 +69,7 @@ export default function PortfolioPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-white flex items-center gap-2">
           <Briefcase className="w-6 h-6 text-accent-gold" /> 模拟盘
           <span className="text-xs font-normal text-gray-500">现价/盈亏实时刷新</span>

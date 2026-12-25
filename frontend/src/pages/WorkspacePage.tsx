@@ -3,6 +3,7 @@ import { FolderOutput, FileCode, FileText, File, Download, Trash2, RefreshCw, Fo
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import api from '../services/api'
+import { saveBlob } from '../utils/nativeApp'
 import toast from 'react-hot-toast'
 
 interface WsFile { path: string; size: number; modified_at: number; ext: string; category: string }
@@ -75,12 +76,7 @@ export default function WorkspacePage() {
       })
       if (!resp.ok) throw new Error('下载失败')
       const blob = await resp.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = f.path.split('/').pop() || 'file'
-      document.body.appendChild(a); a.click(); a.remove()
-      URL.revokeObjectURL(url)
+      await saveBlob(blob, f.path.split('/').pop() || 'file')
     } catch (err: any) {
       toast.error(err.message || '下载失败')
     }
@@ -113,7 +109,7 @@ export default function WorkspacePage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-white flex items-center gap-2">
           <FolderOutput className="w-6 h-6 text-accent-gold" /> 工作区
           <span className="text-xs font-normal text-gray-500">Agent 产出物 · 持久保存于 EFS</span>
@@ -123,9 +119,9 @@ export default function WorkspacePage() {
         </button>
       </div>
 
-      <div className="grid grid-cols-12 gap-4" style={{ height: 'calc(100vh - 10rem)' }}>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:h-[calc(100vh-10rem)]">
         {/* File list (按类别分组) */}
-        <div className="col-span-4 card overflow-y-auto p-0">
+        <div className="lg:col-span-4 card overflow-y-auto p-0 max-h-[50dvh] lg:max-h-none">
           {/* 类别筛选 */}
           <div className="px-3 py-2.5 border-b border-surface-border sticky top-0 bg-surface-card z-10 flex flex-wrap gap-1.5">
             <button onClick={() => setActiveCat('')}
@@ -187,7 +183,7 @@ export default function WorkspacePage() {
         </div>
 
         {/* Preview */}
-        <div className="col-span-8 card overflow-y-auto">
+        <div className="lg:col-span-8 min-w-0 card overflow-y-auto">
           {!selected ? (
             <div className="flex flex-col items-center justify-center h-full text-center">
               <FileCode className="w-12 h-12 text-gray-700 mb-3" />

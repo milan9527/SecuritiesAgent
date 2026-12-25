@@ -4,6 +4,7 @@ import { useAuthStore } from '../store/authStore'
 import { Bot, TrendingUp, Shield, Zap, UserPlus, LogIn } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '../services/api'
+import AppDownload from '../components/AppDownload'
 
 export default function LoginPage() {
   const [username, setUsername] = useState('')
@@ -187,6 +188,8 @@ export default function LoginPage() {
               账户由管理员创建和管理
             </p>
           )}
+
+          <AppDownload />
 
           {authConfig.cognito_enabled && (
             <div className="mt-6 pt-4 border-t border-surface-border text-center">

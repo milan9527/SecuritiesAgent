@@ -86,7 +86,7 @@ export default function ChatPage() {
   const [agentType, setAgentType] = useState('orchestrator')
   const [sessionId, setSessionId] = useState(() => `chat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`)
   const [sessions, setSessions] = useState<any[]>([])
-  const [showSessions, setShowSessions] = useState(true)
+  const [showSessions, setShowSessions] = useState(() => window.matchMedia('(min-width: 1024px)').matches)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const refreshSessions = useCallback(() => {
@@ -101,6 +101,7 @@ export default function ChatPage() {
   useEffect(() => { api.post('/api/chat/warmup', { session_id: sessionId }).catch(() => {}) }, [sessionId])
 
   const loadSession = async (sid: string) => {
+    if (window.innerWidth < 1024) setShowSessions(false)
     try {
       const res = await api.get(`/api/chat/history?session_id=${sid}&limit=100`)
       const msgs = (res.data.messages || []).map((m: any) => ({
@@ -268,9 +269,9 @@ export default function ChatPage() {
   const activeSamples = (agentPresets[agentType]?.skills || []).flatMap(sk => samplesByFocus[sk] || []).slice(0, 6)
 
   return (
-    <div className="flex h-[calc(100vh-3rem)]">
+    <div className="relative flex h-[calc(100dvh-4.5rem)] sm:h-[calc(100dvh-5rem)] lg:h-[calc(100vh-3rem)]">
       {/* Left panel: Session History */}
-      <div className={`${showSessions ? 'w-64' : 'w-0'} transition-all duration-200 overflow-hidden border-r border-surface-border bg-surface-dark flex flex-col`}>
+      <div className={`${showSessions ? 'w-64' : 'w-0'} absolute inset-y-0 left-0 z-20 lg:static transition-all duration-200 overflow-hidden border-r border-surface-border bg-surface-dark flex flex-col`}>
         <div className="p-3 border-b border-surface-border flex items-center justify-between">
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-primary-400" />
@@ -319,7 +320,7 @@ export default function ChatPage() {
                     {s.preview || '会话'}
                   </p>
                   <button onClick={(e) => deleteSession(s.session_id, e)}
-                    className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-gray-600 hover:text-red-400 transition-all"
+                    className="opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 p-0.5 rounded text-gray-600 hover:text-red-400 transition-all"
                     title="删除会话">
                     <Trash2 className="w-3 h-3" />
                   </button>
@@ -343,7 +344,7 @@ export default function ChatPage() {
       {/* Main chat area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-surface-border">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2 sm:px-4 py-3 border-b border-surface-border">
           <div className="flex items-center gap-3">
             {/* Session toggle */}
             <button onClick={() => setShowSessions(!showSessions)}
@@ -359,7 +360,7 @@ export default function ChatPage() {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {/* Agent type selector */}
             {Object.entries(agentPresets).map(([key, preset]) => (
               <button key={key} onClick={() => setAgentType(key)}
@@ -395,7 +396,7 @@ export default function ChatPage() {
                   <Bot className="w-4 h-4 text-primary-400" />
                 </div>
               )}
-              <div className={`max-w-[75%] rounded-xl px-4 py-3 ${msg.role === 'user' ? 'bg-primary-500/20 border border-primary-500/30' : 'bg-surface-card border border-surface-border'}`}>
+              <div className={`max-w-[90%] sm:max-w-[75%] min-w-0 rounded-xl px-4 py-3 ${msg.role === 'user' ? 'bg-primary-500/20 border border-primary-500/30' : 'bg-surface-card border border-surface-border'}`}>
                 {msg.role === 'assistant' ? (
                   <div className="space-y-2">
                     {/* 智能路由: 本次使用的模型及原因 */}

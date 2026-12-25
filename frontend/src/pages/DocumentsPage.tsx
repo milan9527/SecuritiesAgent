@@ -145,11 +145,11 @@ export default function DocumentsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-white flex items-center gap-2">
           <FolderOpen className="w-6 h-6 text-accent-gold" /> 文档管理 & 知识库
         </h1>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="text-xs text-gray-500 flex items-center gap-2">
             <Database className="w-3 h-3" />
             知识库: {kbStats.documents} 文档 / {kbStats.chunks} 片段
@@ -219,9 +219,9 @@ export default function DocumentsPage() {
         )}
       </div>
 
-      <div className="flex gap-6">
+      <div className="flex flex-col lg:flex-row gap-6">
         {/* 左侧: 分类 + 文档列表 */}
-        <div className="w-80 space-y-4">
+        <div className="w-full lg:w-80 space-y-4">
           {/* 分类 */}
           <div className="card p-3">
             <div className="space-y-1">
@@ -270,7 +270,7 @@ export default function DocumentsPage() {
         </div>
 
         {/* 右侧: 文档内容 */}
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           {viewDoc ? (
             <div className="card">
               <div className="flex items-center justify-between mb-4 pb-3 border-b border-surface-border">
@@ -312,7 +312,7 @@ export default function DocumentsPage() {
       {/* 新建文档弹窗 */}
       {showCreate && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowCreate(false)}>
-          <div className="bg-surface-card border border-surface-border rounded-xl p-6 w-[600px] max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+          <div className="bg-surface-card border border-surface-border rounded-xl p-6 w-[600px] max-w-[calc(100vw-2rem)] max-h-[80vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <h3 className="text-lg text-white font-semibold mb-4">新建文档</h3>
             <div className="space-y-3">
               <input className="input-field" value={newTitle} onChange={e => setNewTitle(e.target.value)} placeholder="文档标题" />
@@ -338,7 +338,7 @@ export default function DocumentsPage() {
       {/* URL导入弹窗 */}
       {showUrlImport && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setShowUrlImport(false)}>
-          <div className="bg-surface-card border border-surface-border rounded-xl p-6 w-[500px]" onClick={e => e.stopPropagation()}>
+          <div className="bg-surface-card border border-surface-border rounded-xl p-6 w-[500px] max-w-[calc(100vw-2rem)]" onClick={e => e.stopPropagation()}>
             <h3 className="text-lg text-white font-semibold mb-4">从URL导入文档</h3>
             <div className="space-y-3">
               <input className="input-field" value={importUrl} onChange={e => setImportUrl(e.target.value)}
