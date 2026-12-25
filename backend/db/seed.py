@@ -2,6 +2,8 @@
 数据库初始化种子数据 - Database Seed Data
 包含A股常用股票、预置量化模板、默认用户等
 """
+import os
+import secrets
 import asyncio
 import uuid
 from datetime import datetime
@@ -314,11 +316,12 @@ async def seed_database():
         print("开始初始化种子数据...")
 
         # 1. 创建默认用户
+        seed_password = os.environ.get("SEED_USER_PASSWORD") or secrets.token_urlsafe(12)
         demo_user = User(
             id=uuid.uuid4(),
             username="demo",
             email="demo@securities-trading.com",
-            hashed_password=pwd_context.hash("demo123456"),
+            hashed_password=pwd_context.hash(seed_password),
             full_name="演示用户",
             risk_preference="moderate",
             notification_email=True,
@@ -330,7 +333,7 @@ async def seed_database():
             id=uuid.uuid4(),
             username="admin",
             email="admin@securities-trading.com",
-            hashed_password=pwd_context.hash("admin123456"),
+            hashed_password=pwd_context.hash(seed_password),
             full_name="管理员",
             risk_preference="moderate",
         )
@@ -434,7 +437,8 @@ async def seed_database():
 
         await session.commit()
         print("✅ 种子数据初始化完成!")
-        print(f"   - 用户: 2 (demo/demo123456, admin/admin123456)")
+        print(f"   - 用户: 2 (demo, admin), 密码: "
+              f"{'SEED_USER_PASSWORD' if os.environ.get('SEED_USER_PASSWORD') else seed_password}")
         print(f"   - 股票: {len(SEED_STOCKS)}")
         print(f"   - 量化模板: {len(QUANT_TEMPLATES)}")
         print(f"   - 默认股票池: 1 (含{len(default_pool_codes)}只股票)")

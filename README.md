@@ -120,7 +120,7 @@ cd frontend && npm install && npm run dev  # http://localhost:3000 (proxies /api
 Prereqs: Python 3.12+, Node 18+, Docker, AWS credentials, Bedrock model access (Claude Opus 5.5).
 
 ### Accounts
-`admin` / `milan` (password `Amazon@2019`); local `demo`/`demo123456` when Cognito disabled. Self-registration available when Cognito is enabled.
+Accounts live in Cognito (self-registration is disabled); passwords are not kept in this repo. Without Cognito, `python -m db.seed` creates local users `demo` and `admin` with the password from `SEED_USER_PASSWORD`, or a random one printed once.
 
 ## AWS Deployment (us-east-1)
 
