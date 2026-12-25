@@ -14,6 +14,7 @@
 | VPC | vpc-066df4769eaf3fa9f |
 | Aurora PostgreSQL v2 | securities-trading-cc-aurora.cluster-c7b8fns5un9o.us-east-1.rds.amazonaws.com |
 | Aurora 凭证 (Secrets) | securities-trading-cc/aurora-credentials-UqI240 |
+| JWT 签名密钥 (Secrets, 注入为 `SECRET_KEY`) | securities-trading-cc/jwt-secret-key |
 | Redis Serverless | securities-trading-cc-redis-0uiite.serverless.use1.cache.amazonaws.com |
 | EFS (skills) | fs-022341283bb29952e |
 | EFS Access Point | fsap-056c4a9dac04b3e6c (mount /mnt/skills, POSIX 1000:1000) |
