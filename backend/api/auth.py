@@ -70,10 +70,9 @@ def authenticate_cognito(username: str, password: str) -> dict:
             "id_token": response["AuthenticationResult"]["IdToken"],
             "access_token": response["AuthenticationResult"]["AccessToken"],
         }
-    except client.exceptions.NotAuthorizedException:
+    except (client.exceptions.NotAuthorizedException, client.exceptions.UserNotFoundException):
+        # 两种情况提示一致, 避免被用来试探用户名是否存在
         return {"success": False, "error": "用户名或密码错误"}
-    except client.exceptions.UserNotFoundException:
-        return {"success": False, "error": "用户不存在"}
     except client.exceptions.InvalidPasswordException as e:
         return {"success": False, "error": f"密码不符合要求: {str(e)}"}
     except Exception as e:
