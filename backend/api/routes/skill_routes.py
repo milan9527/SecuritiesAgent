@@ -154,8 +154,9 @@ async def import_from_github(request: ImportGithubRequest, current_user: User = 
     import asyncio
     try:
         from agents.skill_importer import import_from_url
+        from agents.model_loader import get_active_model_id
         info = await asyncio.to_thread(
-            import_from_url, request.url, AWS_REGION, _settings.LLM_MODEL_ID
+            import_from_url, request.url, AWS_REGION, get_active_model_id()
         )
         return {
             "name": info["name"], "status": "INSTALLED",
@@ -429,14 +430,9 @@ allowed-tools: tool1 tool2
 
 只输出SKILL.md内容:"""
 
-        body = _json.dumps({
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": 2000,
-            "messages": [{"role": "user", "content": prompt}],
-        })
+        from agents.bedrock_text import invoke_text
         from agents.model_loader import get_active_model_id
-        resp = client.invoke_model(modelId=get_active_model_id(), body=body)
-        content = _json.loads(resp["body"].read()).get("content", [{}])[0].get("text", "")
+        content = invoke_text(client, get_active_model_id(), prompt, 2000)
 
         # Extract name from generated content
         import re

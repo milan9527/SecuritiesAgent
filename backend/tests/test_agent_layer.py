@@ -15,11 +15,11 @@ import pytest
 
 # ─────────────────────────── model_loader ───────────────────────────
 class TestModelLoader:
-    def test_catalog_has_default_sonnet(self):
+    def test_catalog_has_default_opus(self):
         from agents.model_loader import AVAILABLE_MODELS, get_active_model_key
-        assert get_active_model_key() == "claude-sonnet-4.6"
-        assert "claude-sonnet-4.6" in AVAILABLE_MODELS
-        assert AVAILABLE_MODELS["claude-sonnet-4.6"]["id"].startswith("us.anthropic.")
+        assert get_active_model_key() == "claude-opus-5.5"
+        assert "claude-opus-5.5" in AVAILABLE_MODELS
+        assert AVAILABLE_MODELS["claude-opus-5.5"]["id"] == "us.anthropic.claude-opus-5-5"
 
     def test_every_model_has_tier(self):
         from agents.model_loader import AVAILABLE_MODELS
@@ -33,14 +33,14 @@ class TestModelLoader:
         assert get_active_model_key() == "claude-opus-4.8"
         assert set_active_model_key("does-not-exist") is False
         # restore
-        set_active_model_key("claude-sonnet-4.6")
+        set_active_model_key("claude-opus-5.5")
 
     def test_configure_bedrock_env_sets_vars(self):
         from agents.model_loader import configure_bedrock_env
         model_id = configure_bedrock_env()
         assert os.environ["CLAUDE_CODE_USE_BEDROCK"] == "1"
         assert model_id.startswith("us.anthropic.")
-        assert os.environ["ANTHROPIC_DEFAULT_OPUS_MODEL"].endswith("opus-4-8")
+        assert os.environ["ANTHROPIC_DEFAULT_OPUS_MODEL"].endswith("opus-5-5")
         assert "sonnet" in os.environ["ANTHROPIC_DEFAULT_SONNET_MODEL"]
         assert "haiku" in os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"]
 
@@ -116,7 +116,7 @@ class TestSubagents:
         for name, d in build_subagents().items():
             assert d.description and len(d.description) > 10, name
             assert d.prompt and len(d.prompt) > 50, name
-            assert d.model in {"sonnet", "opus", "haiku"}, name
+            assert d.model == "inherit", name
 
 
 # ─────────────────────────── orchestrator ───────────────────────────

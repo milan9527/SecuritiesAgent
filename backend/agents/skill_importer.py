@@ -175,13 +175,8 @@ def _llm_make_skill_md(name_hint: str, source_url: str, material: str, region: s
 {material[:9000]}
 
 SKILL.md:"""
-    body = json.dumps({
-        "anthropic_version": "bedrock-2023-05-31",
-        "max_tokens": 3000,
-        "messages": [{"role": "user", "content": prompt}],
-    })
-    resp = client.invoke_model(modelId=model_id, body=body)
-    content = json.loads(resp["body"].read()).get("content", [{}])[0].get("text", "")
+    from agents.bedrock_text import invoke_text
+    content = invoke_text(client, model_id, prompt, 3000)
     _, desc = _parse_frontmatter(content)
     return content, desc
 

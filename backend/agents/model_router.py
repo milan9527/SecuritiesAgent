@@ -63,7 +63,7 @@ def fast_model_key() -> str:
 
 
 def strong_model_key() -> str:
-    return _newest("opus", "claude-opus-4.8")
+    return _newest("opus", "claude-opus-5.5")
 
 
 def _rule_tier(prompt: str) -> tuple[str, str] | None:

@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     # ── AWS 区域 & LLM ──
     AWS_REGION: str = Field(default="us-east-1")
-    LLM_MODEL_ID: str = Field(default="us.anthropic.claude-sonnet-4-6")
+    LLM_MODEL_ID: str = Field(default="us.anthropic.claude-opus-5-5")
     LLM_MAX_TOKENS: int = Field(default=16384)
     LLM_TEMPERATURE: float = Field(default=0.3)
 

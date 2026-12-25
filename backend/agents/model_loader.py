@@ -1,6 +1,6 @@
 """
 LLM模型配置 - Claude Agent SDK + AWS Bedrock
-默认使用 Bedrock Claude Sonnet 4.6
+默认使用 Bedrock Claude Opus 5.5
 
 Claude Agent SDK 通过环境变量路由到 Bedrock:
 - CLAUDE_CODE_USE_BEDROCK=1
@@ -76,12 +76,22 @@ def _redis_set(key: str, val: str):
 # tier 决定 SDK 中 model="opus|sonnet|haiku" 的解析目标
 # ═══════════════════════════════════════════════════════
 AVAILABLE_MODELS = {
-    # ── Claude 4.x 系列 (最新) ──
+    # ── Claude 5.x 系列 ──
+    "claude-opus-5.5": {
+        "id": "us.anthropic.claude-opus-5-5",
+        "name": "Claude Opus 5.5",
+        "provider": "Anthropic",
+        "description": "高智能 Opus 模型，复杂推理/长程Agent任务，1M上下文 (默认)",
+        "context_window": "1M",
+        "max_output": "128K",
+        "tier": "opus",
+    },
+    # ── Claude 4.x 系列 ──
     "claude-opus-4.8": {
         "id": "us.anthropic.claude-opus-4-8",
         "name": "Claude Opus 4.8",
         "provider": "Anthropic",
-        "description": "Anthropic最强模型，编码/推理/长任务/Agent，1M上下文 (默认推荐)",
+        "description": "Anthropic高智能模型，编码/推理/长任务/Agent，1M上下文",
         "context_window": "1M",
         "max_output": "128K",
         "tier": "opus",
@@ -297,7 +307,8 @@ def _sort_key(item: tuple[str, dict]):
 
 
 # 当前活跃模型 (运行时可切换)。本进程缓存; aws 下以 Redis 为权威源。
-_active_model_key: str = "claude-sonnet-4.6"
+DEFAULT_MODEL_KEY = "claude-opus-5.5"
+_active_model_key: str = DEFAULT_MODEL_KEY
 _runtime_max_tokens: int = 0  # 0 = use settings default
 # Runtime 通过 apply_overrides 下发后置 True: 该进程以 payload 值为准, 不再读 Redis。
 _overridden: bool = False
@@ -381,7 +392,7 @@ def get_active_model_id(model_key: str | None = None) -> str:
         # 智能路由按每次 Agent 调用单独选模型; 其余非 Agent 调用 (分类/RAG 等) 用快速模型
         from agents.model_router import fast_model_key
         key = fast_model_key()
-    info = AVAILABLE_MODELS.get(key, AVAILABLE_MODELS["claude-sonnet-4.6"])
+    info = AVAILABLE_MODELS.get(key, AVAILABLE_MODELS[DEFAULT_MODEL_KEY])
     return info["id"]
 
 
@@ -398,7 +409,7 @@ def configure_bedrock_env(model_key: str | None = None) -> str:
 
     # 将 tier 默认模型指向各档位的最新 Bedrock 模型, 供 SDK / 子Agent 的
     # model="opus|sonnet|haiku" 解析使用。
-    os.environ["ANTHROPIC_DEFAULT_OPUS_MODEL"] = AVAILABLE_MODELS["claude-opus-4.8"]["id"]
+    os.environ["ANTHROPIC_DEFAULT_OPUS_MODEL"] = AVAILABLE_MODELS["claude-opus-5.5"]["id"]
     os.environ["ANTHROPIC_DEFAULT_SONNET_MODEL"] = AVAILABLE_MODELS["claude-sonnet-4.6"]["id"]
     os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = AVAILABLE_MODELS["claude-haiku-4.5"]["id"]
 

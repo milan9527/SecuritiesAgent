@@ -47,4 +47,4 @@ def test_auto_key_switch_and_listing():
         models = ml.list_available_models()
         assert models[0]["key"] == mr.AUTO_KEY and models[0]["is_active"]
     finally:
-        ml.set_active_model_key("claude-sonnet-4.6")
+        ml.set_active_model_key("claude-opus-5.5")

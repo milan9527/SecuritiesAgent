@@ -398,6 +398,7 @@ def _build_options(session_id: str = "default", actor_id: str = "system", prompt
         include_partial_messages=True,        # 逐 token 流式 (前端实时显示)
         env={
             "CLAUDE_CONFIG_DIR": config_dir,  # 会话历史落 EFS, 跨容器持久
+            "CLAUDE_CODE_SUBAGENT_MODEL": model_id,  # 所有子Agent (含 CLI 内置) 与主 Agent 同模型
             "AGENT_WORKSPACE": workspace,     # 产出物持久化目录 (EFS), 供 agent/脚本引用
             **_subprocess_env_without_otel(),
             # 工具数多时 CLI 默认延迟加载 MCP 工具 schema (需先 ToolSearch); 模型常跳过这步直接调用,

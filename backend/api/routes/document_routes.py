@@ -363,7 +363,6 @@ async def search_knowledge_base(
     db: AsyncSession = Depends(get_db),
 ):
     """知识库RAG问答 - 检索相关内容后用LLM生成答案"""
-    import json as _json
 
     # 1. Retrieve relevant chunks
     chunks_text = []
@@ -420,15 +419,9 @@ async def search_knowledge_base(
 
 回答:"""
 
-        body = _json.dumps({
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": 2000,
-            "messages": [{"role": "user", "content": prompt}],
-        })
+        from agents.bedrock_text import invoke_text
         from agents.model_loader import get_active_model_id
-        resp = client.invoke_model(modelId=get_active_model_id(), body=body)
-        resp_body = _json.loads(resp["body"].read())
-        answer = resp_body.get("content", [{}])[0].get("text", "无法生成回答")
+        answer = invoke_text(client, get_active_model_id(), prompt, 2000)
     except Exception as e:
         print(f"[KB RAG] LLM failed: {e}")
         answer = "LLM调用失败,以下是检索到的相关内容:\n\n" + "\n\n".join(c[:300] for c in chunks_text[:3])
@@ -519,14 +512,9 @@ async def auto_categorize_document(title: str, content: str) -> str:
             "- general (其他通用文档)\n\n"
             f"标题: {title}\n正文(节选): {snippet}\n\n类别ID:"
         )
-        body = json.dumps({
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": 10,
-            "messages": [{"role": "user", "content": prompt}],
-        })
+        from agents.bedrock_text import invoke_text
         from agents.model_loader import get_active_model_id
-        resp = client.invoke_model(modelId=get_active_model_id(), body=body)
-        text = json.loads(resp["body"].read()).get("content", [{}])[0].get("text", "")
+        text = invoke_text(client, get_active_model_id(), prompt, 10)
         cat = (text or "").strip().lower()
         for c in _DOC_CATEGORIES:
             if c in cat:

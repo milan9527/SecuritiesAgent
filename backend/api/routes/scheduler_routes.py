@@ -488,14 +488,9 @@ cron 规则 (务必遵守):
 - 每周一北京时间9:00 = cron(0 9 ? * MON *)
 - 每周五北京时间15:00 = cron(0 15 ? * FRI *)"""
 
-        body = _json.dumps({
-            "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": 1000,
-            "messages": [{"role": "user", "content": prompt}],
-        })
+        from agents.bedrock_text import invoke_text
         from agents.model_loader import get_active_model_id
-        resp = client.invoke_model(modelId=get_active_model_id(), body=body)
-        text = _json.loads(resp["body"].read()).get("content", [{}])[0].get("text", "")
+        text = invoke_text(client, get_active_model_id(), prompt, 1000)
 
         # Extract JSON from response
         import re

@@ -9,7 +9,7 @@
 每个子Agent:
 - 限定可用工具 (来自 securities MCP server 的工具分组)
 - 绑定相关 Skill (通过 skills 字段, 进一步在 SKILL.md 中给出工作流)
-- 可独立指定模型档位 (model="sonnet|opus|haiku")
+- 模型跟随主 Agent (model="inherit")
 
 主编排 Agent 通过子Agent的 description 自动委派, 或在 prompt 中显式点名。
 """
@@ -184,7 +184,7 @@ def build_subagents() -> dict[str, AgentDefinition]:
             ),
             prompt=INVESTMENT_ANALYST_PROMPT,
             tools=_ANALYST_TOOLS,
-            model="sonnet",
+            model="inherit",
         ),
         "stock-trader": AgentDefinition(
             description=(
@@ -193,7 +193,7 @@ def build_subagents() -> dict[str, AgentDefinition]:
             ),
             prompt=STOCK_TRADER_PROMPT,
             tools=_TRADER_TOOLS,
-            model="sonnet",
+            model="inherit",
         ),
         "quant-trader": AgentDefinition(
             description=(
@@ -202,7 +202,7 @@ def build_subagents() -> dict[str, AgentDefinition]:
             ),
             prompt=QUANT_TRADER_PROMPT,
             tools=_QUANT_TOOLS,
-            model="sonnet",
+            model="inherit",
         ),
         "web-browser": AgentDefinition(
             description=(
@@ -212,6 +212,6 @@ def build_subagents() -> dict[str, AgentDefinition]:
             ),
             prompt=WEB_BROWSER_PROMPT,
             tools=_WEB_BROWSER_TOOLS,
-            model="sonnet",
+            model="inherit",
         ),
     }
