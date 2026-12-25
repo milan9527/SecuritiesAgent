@@ -65,35 +65,41 @@ class TestSdkTools:
     def test_mcp_server_built(self):
         from agents.sdk_tools import securities_mcp_server, ALL_TOOLS
         assert securities_mcp_server is not None
-        assert len(ALL_TOOLS) == 23
+        assert ALL_TOOLS
 
     def test_tool_name_prefix(self):
         from agents.sdk_tools import tool_name
         assert tool_name("get_stock_realtime_quote") == "mcp__securities__get_stock_realtime_quote"
 
-    def test_tool_groups_cover_seven_skills(self):
+    def test_tool_groups_cover_all_skills(self):
         from agents.sdk_tools import TOOL_GROUPS
         assert set(TOOL_GROUPS) == {
             "market-data", "analysis", "web-fetch", "crawler", "trading", "quant", "notification",
+            "persistence",
         }
         for group, names in TOOL_GROUPS.items():
             assert names, group
             for n in names:
                 assert n.startswith("mcp__securities__")
 
-    def test_all_tool_names_match_total(self):
-        from agents.sdk_tools import all_tool_names, ALL_TOOLS
+    def test_all_tool_names_match_registered_tools(self):
+        from agents.sdk_tools import all_tool_names, tool_name, ALL_TOOLS
         names = all_tool_names()
-        assert len(names) == len(ALL_TOOLS) == 23
+        assert set(names) == {tool_name(t.name) for t in ALL_TOOLS}
         assert len(set(names)) == len(names)  # unique
 
 
 # ─────────────────────────── subagents ───────────────────────────
 class TestSubagents:
-    def test_three_subagents(self):
+    def test_expected_subagents(self):
         from agents.subagents import build_subagents
         subs = build_subagents()
-        assert set(subs) == {"investment-analyst", "stock-trader", "quant-trader"}
+        assert set(subs) == {"investment-analyst", "stock-trader", "quant-trader", "web-browser"}
+
+    def test_only_web_browser_has_browser_tools(self):
+        from agents.subagents import build_subagents, AGENTCORE_BROWSER_TOOLS
+        holders = {n for n, d in build_subagents().items() if set(d.tools) & set(AGENTCORE_BROWSER_TOOLS)}
+        assert holders == {"web-browser"}
 
     def test_subagent_tool_scoping(self):
         from agents.subagents import build_subagents
@@ -126,7 +132,7 @@ class TestOrchestrator:
         from agents.sdk_tools import all_tool_names
         opts = _build_options()
         assert opts.model.startswith("us.anthropic.")
-        assert set(opts.agents) == {"investment-analyst", "stock-trader", "quant-trader"}
+        assert set(opts.agents) == {"investment-analyst", "stock-trader", "quant-trader", "web-browser"}
         assert "Agent" in opts.allowed_tools
         assert set(all_tool_names()).issubset(set(opts.allowed_tools))
         assert opts.permission_mode == "bypassPermissions"

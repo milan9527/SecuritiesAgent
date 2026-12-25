@@ -495,10 +495,8 @@ TOOL_GROUPS: dict[str, list[str]] = {
 
 
 def all_tool_names() -> list[str]:
-    names: list[str] = []
-    for group in TOOL_GROUPS.values():
-        names.extend(group)
-    return names
+    """全部工具名 (去重: 同一工具可属于多个分组)"""
+    return list(dict.fromkeys(n for group in TOOL_GROUPS.values() for n in group))
 
 
 # AgentCore MCP 工具按能力拆分 (官方 server 同时暴露 browser + code_interpreter):
