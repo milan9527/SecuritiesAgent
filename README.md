@@ -41,7 +41,7 @@ AI-powered securities trading assistant built on the **Claude Agent SDK** (`clau
 │ • Observability (OTEL → X-Ray + CloudWatch) │             ┌──────▼──────┐
 └─────────────────────────────────────────────┘             │ Bedrock     │
                                                             │ Claude      │
-EventBridge Scheduler ─► Lambda (thin) ─► /api/.../run-task │ Sonnet 4.6  │
+EventBridge Scheduler ─► Lambda (thin) ─► /api/.../run-task │ Opus 5.5    │
   (per-task, tz-aware Asia/Shanghai)                        └─────────────┘
 ```
 
@@ -66,7 +66,7 @@ EventBridge Scheduler ─► Lambda (thin) ─► /api/.../run-task │ Sonnet 4
 2. **行情 (Market)** — multi-source realtime quotes (Tencent/Sina/Yahoo), K-line, order book, indices, pinyin search. **自选股已合并到行情页**, 4 pools: 分析股票池 / 实际交易 / 模拟盘 / 量化交易 (`/api/watchlist/pools`).
 3. **模拟盘** — paper trading; positions show **live current price & P&L** (refreshed from live quotes on GET, 30s auto-refresh).
 4. **量化策略 (merged 交易策略+量化交易)** — 6 preset templates; NL→strategy generation; backtest; **apply to scope** (watchlist/sector/whole-market → per-stock signals); **auto-execute** (per-strategy toggle → EventBridge scheduled task, trading-hours half-hourly).
-5. **AI助手** — full Claude-Code-like agent (Sonnet 4.6) with real-time SSE; multi-session history; outputs land in the right modules; long-term memory via AgentCore Memory.
+5. **AI助手** — full Claude-Code-like agent (Opus 5.5) with real-time SSE; multi-session history; outputs land in the right modules; long-term memory via AgentCore Memory.
 6. **工作区** — browse/preview/download the agent's persisted artifacts (per-user, EFS), grouped by category.
 7. **文档知识库** — documents + pgvector semantic search; auto-categorized on add-to-KB.
 8. **定期任务** — NL task creation (LLM→cron); **EventBridge Scheduler + Lambda** (per-user, tz-aware **Beijing time**); enable/disable; per-task **notification email toggle**; run-now (SSE, deduped); results emailed via SES.
@@ -84,7 +84,7 @@ EventBridge Scheduler ─► Lambda (thin) ─► /api/.../run-task │ Sonnet 4
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2 (async), Pydantic 2 |
 | Agent SDK | Claude Agent SDK (`claude-agent-sdk`); sub-agents + EFS skills + in-process MCP tools |
 | Runtime | AWS Bedrock AgentCore Runtime (ARM64, VPC, EFS mount) |
-| LLM | Bedrock Claude Sonnet 4.6 (global LLM settings via Redis) |
+| LLM | Bedrock Claude Opus 5.5 (global LLM settings via Redis) |
 | Memory | AgentCore Memory (STM events + LTM: preferences/summary/episodic) |
 | Web Search | AgentCore Web Search (MCP Gateway connector, SigV4) — $7/1k queries |
 | Browser / Code | AgentCore custom Browser + Code Interpreter (public egress) |
@@ -117,7 +117,7 @@ python main.py                             # http://localhost:8000
 cd frontend && npm install && npm run dev  # http://localhost:3000 (proxies /api → :8000)
 ```
 
-Prereqs: Python 3.12+, Node 18+, Docker, AWS credentials, Bedrock model access (Claude Sonnet 4.6).
+Prereqs: Python 3.12+, Node 18+, Docker, AWS credentials, Bedrock model access (Claude Opus 5.5).
 
 ### Accounts
 `admin` / `milan` (password `Amazon@2019`); local `demo`/`demo123456` when Cognito disabled. Self-registration available when Cognito is enabled.
@@ -140,21 +140,12 @@ Prereqs: Python 3.12+, Node 18+, Docker, AWS credentials, Bedrock model access (
 
 The same Docker image runs two roles via `RUN_MODE` (`entrypoint.sh`): default = FastAPI on ECS (port 8000); `RUN_MODE=agent` = AgentCore Runtime agent server (port 8080, launched via `opentelemetry-instrument`).
 
+Deployed with direct AWS API calls — **no CloudFormation / CDK**. The infrastructure (VPC `vpc-066df4769eaf3fa9f`, ECS, Aurora, …) already exists and is managed directly; the script only ships new versions to it.
+
 ```bash
-# Frontend → S3 + CloudFront
-cd frontend && npm run build
-aws s3 sync dist/ s3://securities-trading-cc-web-632930644527-us-east-1 --delete
-aws cloudfront create-invalidation --distribution-id E3HH2Q94JAJUMM --paths "/*"
-
-# Backend → ECR + ECS (and bump Runtime, which re-pulls the same image)
-cd backend
-REPO=632930644527.dkr.ecr.us-east-1.amazonaws.com/securities-trading-cc-backend
-aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 632930644527.dkr.ecr.us-east-1.amazonaws.com
-docker build --platform linux/arm64 -t $REPO:latest . && docker push $REPO:latest
-aws ecs update-service --cluster securities-trading-cc --service backend --force-new-deployment
-
-# CDK (infra)
-cd infra/cdk && cdk deploy --all
+backend/.venv/bin/python infra/deploy_aws.py status
+backend/.venv/bin/python infra/deploy_aws.py backend    # image → ECR → AgentCore Runtime → ECS
+backend/.venv/bin/python infra/deploy_aws.py frontend   # build → S3 → CloudFront invalidation
 ```
 
 ## Project Structure
@@ -188,7 +179,7 @@ backend/
 frontend/src/pages/                # Dashboard, Analysis, Market, Portfolio, Quant, Chat,
                                    # Workspace, Documents, Scheduler, Skills, Settings, Login
 infra/
-├── cdk/                          # CDK stacks (network/data/auth/backend/frontend)
+├── deploy_aws.py                 # release script (direct AWS API, no CloudFormation)
 ├── lambda/scheduler_trigger.py   # EventBridge → backend trigger
 └── enable_runtime_observability.py
 ```

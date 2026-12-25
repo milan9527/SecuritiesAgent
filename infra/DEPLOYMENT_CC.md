@@ -1,7 +1,7 @@
 # 部署记录 — securities-trading-cc (并行新环境)
 
 与现有生产 (`securities-trading`) 完全隔离的全新一套环境, 区域 us-east-1, 账号 632930644527。
-通过 CDK (`project=securities-trading-cc`) + boto3 (AgentCore) 部署。
+最初由 CDK 创建; 2026-12-25 起全部资源已脱离 CloudFormation (原地保留, 仍用原 VPC), 直接管理。
 
 ## 访问入口
 - 前端 (CloudFront, OAC, S3 禁止 public access): https://d1tzdolf7o9pmw.cloudfront.net
@@ -40,23 +40,12 @@ AgentCore Runtime 以 VPC 模式挂载 EFS access point 到 `/mnt/skills`。
 镜像以非 root (uid 1000) 运行: Claude CLI 拒绝 root + `--dangerously-skip-permissions`;
 uid 1000 同时匹配 EFS access point POSIX user。
 
-## 部署命令
+## 部署命令 (不使用 CloudFormation / CDK)
 ```bash
-# 基础设施 (CDK)
-cd infra/cdk && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-export CDK_DEFAULT_ACCOUNT=632930644527 CDK_DEFAULT_REGION=us-east-1
-npx cdk deploy securities-trading-cc-network securities-trading-cc-data securities-trading-cc-auth --require-approval never
-# 镜像
-cd ../../backend && docker build -t securities-trading-cc-backend:latest .
-aws ecr get-login-password --region us-east-1 | docker login -u AWS --password-stdin 632930644527.dkr.ecr.us-east-1.amazonaws.com
-docker tag securities-trading-cc-backend:latest 632930644527.dkr.ecr.us-east-1.amazonaws.com/securities-trading-cc-backend:latest
-docker push 632930644527.dkr.ecr.us-east-1.amazonaws.com/securities-trading-cc-backend:latest
-# 后端 (带 AgentCore IDs)
-cd ../infra/cdk && npx cdk deploy securities-trading-cc-backend --require-approval never \
-  -c runtime_arn=arn:aws:bedrock-agentcore:us-east-1:632930644527:runtime/SecuritiesTradingCcAgent-hupUVh2j1u \
-  -c browser_id=SecuritiesTradingCcBrowser-WHsc01o4UM -c ci_id=SecuritiesTradingCcCodeInterpreter-hbgGFem27Y
-# 前端
-cd ../../frontend && npm run build
-aws s3 sync dist/ s3://securities-trading-cc-web-632930644527-us-east-1/ --delete --region us-east-1
-aws cloudfront create-invalidation --distribution-id E3HH2Q94JAJUMM --paths "/*"
+backend/.venv/bin/python infra/deploy_aws.py status     # 查看状态
+backend/.venv/bin/python infra/deploy_aws.py backend    # 镜像 → ECR → AgentCore Runtime → ECS
+backend/.venv/bin/python infra/deploy_aws.py frontend   # 构建 → S3 → CloudFront 失效
 ```
+基础设施改动 (安全组、扩缩容等) 直接用 AWS 控制台或 CLI。原 CDK 代码见 git 历史 (`bec00e9:infra/cdk`)。
+
+迁移前 Aurora 快照: `stcc-pre-cfn-removal-20261225`。
