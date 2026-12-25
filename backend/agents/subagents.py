@@ -31,7 +31,7 @@ _TRADER_TOOLS = (
     + TOOL_GROUPS["analysis"]
     + TOOL_GROUPS["trading"]
     + TOOL_GROUPS["notification"]
-    + TOOL_GROUPS["persistence"]   # 保存交易策略 / 加入自选股
+    + TOOL_GROUPS["persistence"]   # 保存交易策略 / 模拟下单
 )
 _QUANT_TOOLS = TOOL_GROUPS["market-data"] + TOOL_GROUPS["quant"] + TOOL_GROUPS["persistence"]
 
@@ -82,7 +82,7 @@ INVESTMENT_ANALYST_PROMPT = """你是一位资深证券投资分析师, 拥有CF
 
 ## 产出物入库 (硬性)
 - 撰写出分析报告/研究 → 调用 save_analysis_report 存入【分析报告】模块 (传 title/content/summary/stock_codes)。
-- 报告里推荐了值得关注的个股 → 对每只调用 add_to_watchlist 加入【自选股池】(带理由)。
+- 推荐的个股在报告里列出代码和理由; 自选股由用户本人维护, 不要尝试添加。
 - 入库后在回复里说明已保存到哪个模块。
 """
 
@@ -107,7 +107,7 @@ STOCK_TRADER_PROMPT = """你是一位专业的股票交易Agent, 负责制定和
 
 ## 产出物入库 (硬性)
 - 设计出交易策略 → 调用 save_trading_strategy 保存到【交易策略】模块。
-- 选出值得买入/关注的个股 → 对每只调用 add_to_watchlist 加入用户【自选股池】(带理由/目标价/止损)。
+- 选出值得买入/关注的个股 → 在回复里列出代码、理由、目标价和止损价; 自选股由用户本人维护, 不要尝试添加。
 - 用户要求模拟买卖, 或你给出明确买卖决策要落到模拟盘 → 调用 place_simulated_order
   (side=buy/sell, quantity 为100整数倍, 带 signal_reason) 在【模拟盘】真实下单。
 - 入库后在回复里说明已保存/已下单到哪个模块。

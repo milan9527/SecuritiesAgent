@@ -286,7 +286,7 @@ async def _build_task_prompt(task: ScheduledTask, user: User, db) -> str:
         wl = wl_result.scalar_one_or_none()
         if wl:
             items_result = await db.execute(
-                select(WatchlistItem).where(WatchlistItem.watchlist_id == wl.id)
+                select(WatchlistItem).where(WatchlistItem.watchlist_id == wl.id, WatchlistItem.source == "manual")
             )
             all_items = items_result.scalars().all()
             # 分析股票池用于定期分析; 实际交易持有单列

@@ -71,7 +71,7 @@ async def build_user_context(user: User, db: AsyncSession, message: str = "") ->
             default_wl = wl_result.scalar_one_or_none()
             if default_wl:
                 items_result = await db.execute(
-                    select(WatchlistItem).where(WatchlistItem.watchlist_id == default_wl.id)
+                    select(WatchlistItem).where(WatchlistItem.watchlist_id == default_wl.id, WatchlistItem.source == "manual")
                 )
                 all_items = items_result.scalars().all()
                 # 分析股票池 (analysis) 用于研究分析; 实际交易股票 (trading) 单列说明

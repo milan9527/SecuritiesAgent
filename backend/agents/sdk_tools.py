@@ -336,35 +336,6 @@ async def save_quant_strategy(args: dict[str, Any]) -> dict[str, Any]:
     })
 
 
-@tool("add_to_watchlist",
-      "把一只股票加入用户自选股的【AI管理】子集 (source=ai)。pool_type: 'analysis'=分析股票池(默认), "
-      "'trading'=实际交易股票。为用户选股/推荐值得关注的标的→analysis。附理由/目标价/止损价。"
-      "只支持 A 股 (沪深, 6位代码); 不要加港股/美股等 (会被拒绝)。"
-      "注意: 你只能管理 AI 子集; 用户人工添加的股票 (manual) 不受影响、你也看不到/动不了。",
-      {"stock_code": str, "stock_name": str, "added_reason": str,
-       "target_price": float, "stop_loss_price": float, "pool_type": str})
-async def add_to_watchlist(args: dict[str, Any]) -> dict[str, Any]:
-    return await _run(_persist, path="/api/watchlist/internal/add", payload={
-        "stock_code": args["stock_code"],
-        "stock_name": args.get("stock_name", ""),
-        "added_reason": args.get("added_reason", ""),
-        "target_price": args.get("target_price"),
-        "stop_loss_price": args.get("stop_loss_price"),
-        "pool_type": args.get("pool_type", "analysis"),
-    })
-
-
-@tool("remove_from_watchlist",
-      "从用户自选股的【AI管理】子集移除一只股票 (只能删 source=ai 的, 人工添加的删不了)。"
-      "当某只 AI 选入的股票不再符合条件时, 调用此工具清理, 保持 AI 自选股池有效。",
-      {"stock_code": str, "pool_type": str})
-async def remove_from_watchlist(args: dict[str, Any]) -> dict[str, Any]:
-    return await _run(_persist, path="/api/watchlist/internal/remove", payload={
-        "stock_code": args["stock_code"],
-        "pool_type": args.get("pool_type", "analysis"),
-    })
-
-
 @tool("save_analysis_report",
       "把生成的投资分析报告保存到用户的【分析报告】模块。当你产出了一份股票/行业/市场分析报告时, 调用此工具持久化, 用户可在分析报告页查看。",
       {"title": str, "content": str, "summary": str, "report_type": str,
@@ -453,7 +424,7 @@ ALL_TOOLS = [
     # notification
     send_trading_signal_notification, format_daily_report,
     # persistence (写入业务模块)
-    save_trading_strategy, save_quant_strategy, add_to_watchlist, remove_from_watchlist,
+    save_trading_strategy, save_quant_strategy,
     save_analysis_report, save_document, create_scheduled_task, place_simulated_order,
     # query (读取用户业务数据)
     list_my_strategies,
@@ -488,7 +459,7 @@ TOOL_GROUPS: dict[str, list[str]] = {
     "quant": [tool_name(n) for n in ["run_backtest", "list_quant_templates", "calculate_performance_metrics", "list_my_strategies"]],
     "notification": [tool_name(n) for n in ["send_trading_signal_notification", "format_daily_report"]],
     "persistence": [tool_name(n) for n in
-                    ["save_trading_strategy", "save_quant_strategy", "add_to_watchlist", "remove_from_watchlist",
+                    ["save_trading_strategy", "save_quant_strategy",
                      "save_analysis_report", "save_document", "create_scheduled_task",
                      "place_simulated_order", "list_my_strategies"]],
 }

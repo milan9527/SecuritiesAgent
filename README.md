@@ -57,7 +57,7 @@ EventBridge Scheduler ─► Lambda (thin) ─► /api/.../run-task │ Opus 5.5
 | `web-browser` | **only** holder of the browser; for must-render/login/interaction pages | ✅ | ❌ |
 
 - **Web search** = AgentCore Web Search (managed MCP Gateway connector, SigV4); page reading = WebFetch; browser is a quarantined fallback.
-- **Persistence MCP tools** let the agent write results into modules: `save_trading_strategy`, `save_quant_strategy`, `add_to_watchlist`, `save_analysis_report`, `save_document`, `create_scheduled_task`, `place_simulated_order`, `list_my_strategies` — via token-guarded internal endpoints (the Runtime has no DB creds).
+- **Persistence MCP tools** let the agent write results into modules: `save_trading_strategy`, `save_quant_strategy`, `save_analysis_report`, `save_document`, `create_scheduled_task`, `place_simulated_order`, `list_my_strategies` — via token-guarded internal endpoints (the Runtime has no DB creds).
 - **Outputs persist** to a per-user EFS workspace `/mnt/skills/workspace/<user_id>/` (code/documents/data/skills), browsable in the 工作区 page.
 
 ## Key Features

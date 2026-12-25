@@ -7,12 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from db.database import get_db
 from db.models import User, Watchlist, WatchlistItem
 from api.auth import get_current_user
-from api.internal_auth import resolve_internal_actor
 import uuid as _uuid
 
 
@@ -27,21 +25,13 @@ def _valid_uuid(value: str) -> bool:
 
 router = APIRouter(prefix="/api/watchlist", tags=["自选股"])
 
+# 自选股只含用户人工添加的股票 (source=manual)。表中早期由 Agent 写入的 source=ai 记录保留但不再读取。
 # 自选股表内分池 (模拟盘/量化为独立模块, 在 /pools 里聚合展示)
 _WL_POOLS = {"analysis": "分析股票池", "trading": "实际交易股票"}
 
 
 def _norm_pool(p: str) -> str:
     return p if p in _WL_POOLS else "analysis"
-
-
-def _is_a_share(code: str) -> bool:
-    """仅接受 A 股代码 (sh/sz 前缀或 6 位纯数字)。港股(.HK/hk)/美股等一律拒绝。"""
-    c = (code or "").strip().lower()
-    if ".hk" in c or c.startswith("hk") or "." in c:
-        return False
-    digits = c[2:] if c.startswith(("sh", "sz")) else c
-    return digits.isdigit() and len(digits) == 6
 
 
 class AddItemRequest(BaseModel):
@@ -72,7 +62,7 @@ async def get_watchlists(
     out = []
     for w in watchlists:
         items_result = await db.execute(
-            select(WatchlistItem).where(WatchlistItem.watchlist_id == w.id)
+            select(WatchlistItem).where(WatchlistItem.watchlist_id == w.id, WatchlistItem.source == "manual")
         )
         items = items_result.scalars().all()
         out.append({
@@ -111,7 +101,7 @@ async def get_pools(
 
     # analysis / trading —— 来自默认自选股表
     wl = await _get_or_create_default_watchlist(current_user, db)
-    items_res = await db.execute(select(WatchlistItem).where(WatchlistItem.watchlist_id == wl.id))
+    items_res = await db.execute(select(WatchlistItem).where(WatchlistItem.watchlist_id == wl.id, WatchlistItem.source == "manual"))
     by_pool: dict = {"analysis": [], "trading": []}
     for it in items_res.scalars().all():
         pt = _norm_pool(getattr(it, "pool_type", "analysis"))
@@ -184,20 +174,6 @@ async def create_watchlist(
     return {"id": str(wl.id), "name": wl.name, "message": "创建成功"}
 
 
-# ── 内部端点: Agent (Runtime) 把选股加入用户的默认自选股池 (token 鉴权) ──
-# 注意: 必须定义在 /{watchlist_id}/add 之前, 否则 "internal" 会被当成 watchlist_id 匹配到
-# 那个需要登录的路由, 返回 401。
-class _InternalAddItem(BaseModel):
-    token: str = ""
-    actor_id: str = ""
-    stock_code: str
-    stock_name: str = ""
-    added_reason: str = ""
-    target_price: Optional[float] = None
-    stop_loss_price: Optional[float] = None
-    pool_type: str = "analysis"   # analysis | trading
-
-
 async def _get_or_create_default_watchlist(user: User, db: AsyncSession) -> Watchlist:
     res = await db.execute(
         select(Watchlist).where(Watchlist.user_id == user.id, Watchlist.is_default == True).limit(1)
@@ -214,84 +190,6 @@ async def _get_or_create_default_watchlist(user: User, db: AsyncSession) -> Watc
     await db.commit()
     await db.refresh(wl)
     return wl
-
-
-@router.post("/internal/add")
-async def internal_add_stock(req: _InternalAddItem, db: AsyncSession = Depends(get_db)):
-    """Agent 调用: 把选出的股票加入用户自选股池, **只管理 source=ai 的项** (幂等更新)。
-    人工添加的 (source=manual) 一律不碰。"""
-    user = await resolve_internal_actor(req.token, req.actor_id, db)
-    # 只做 A 股: 拒绝港股/美股等 (Agent 不得把非 A 股加入自选)
-    if not _is_a_share(req.stock_code):
-        return {"status": "rejected", "stock_code": req.stock_code,
-                "note": "仅支持 A 股, 已拒绝非 A 股标的 (如港股/美股)"}
-    wl = await _get_or_create_default_watchlist(user, db)
-    pool = _norm_pool(req.pool_type)
-
-    # 仅在 AI 子集内查找/更新
-    existing = await db.execute(
-        select(WatchlistItem).where(
-            WatchlistItem.watchlist_id == wl.id,
-            WatchlistItem.stock_code == req.stock_code,
-            WatchlistItem.pool_type == pool,
-            WatchlistItem.source == "ai",
-        )
-    )
-    item = existing.scalar_one_or_none()
-    if item:
-        if req.stock_name:
-            item.stock_name = req.stock_name
-        if req.added_reason:
-            item.added_reason = req.added_reason
-        if req.target_price is not None:
-            item.target_price = req.target_price
-        if req.stop_loss_price is not None:
-            item.stop_loss_price = req.stop_loss_price
-        await db.commit()
-        return {"status": "updated", "source": "ai", "stock_code": req.stock_code, "pool_type": pool}
-
-    item = WatchlistItem(
-        watchlist_id=wl.id, stock_code=req.stock_code, stock_name=req.stock_name, pool_type=pool,
-        source="ai",
-        added_reason=req.added_reason, target_price=req.target_price, stop_loss_price=req.stop_loss_price,
-    )
-    db.add(item)
-    try:
-        await db.commit()
-    except IntegrityError:  # 并发重复添加: 另一次调用已写入
-        await db.rollback()
-        return {"status": "exists", "source": "ai", "stock_code": req.stock_code, "pool_type": pool}
-    return {"status": "added", "source": "ai", "stock_code": req.stock_code, "pool_type": pool}
-
-
-class _InternalRemoveItem(BaseModel):
-    token: str = ""
-    actor_id: str = ""
-    stock_code: str
-    pool_type: str = "analysis"
-
-
-@router.post("/internal/remove")
-async def internal_remove_stock(req: _InternalRemoveItem, db: AsyncSession = Depends(get_db)):
-    """Agent 调用: 从自选股池移除一只股票, **只能移除 source=ai 的项** (人工添加的不可删)。"""
-    user = await resolve_internal_actor(req.token, req.actor_id, db)
-    wl = await _get_or_create_default_watchlist(user, db)
-    pool = _norm_pool(req.pool_type)
-    res = await db.execute(
-        select(WatchlistItem).where(
-            WatchlistItem.watchlist_id == wl.id,
-            WatchlistItem.stock_code == req.stock_code,
-            WatchlistItem.pool_type == pool,
-            WatchlistItem.source == "ai",
-        )
-    )
-    item = res.scalar_one_or_none()
-    if not item:
-        return {"status": "not_found", "stock_code": req.stock_code,
-                "note": "仅能移除 AI 管理的项 (人工添加的不受影响)"}
-    await db.delete(item)
-    await db.commit()
-    return {"status": "removed", "source": "ai", "stock_code": req.stock_code, "pool_type": pool}
 
 
 @router.post("/{watchlist_id}/add")
@@ -312,7 +210,6 @@ async def add_stock(
         raise HTTPException(status_code=404, detail="自选列表不存在")
 
     pool = _norm_pool(request.pool_type)
-    # 用户手动添加 = 人工(manual)。检查人工子集内是否已存在同股票
     existing = await db.execute(
         select(WatchlistItem).where(
             WatchlistItem.watchlist_id == wl.id,
@@ -353,6 +250,7 @@ async def remove_stock(
     conds = [
         WatchlistItem.watchlist_id == watchlist_id,
         WatchlistItem.stock_code == stock_code,
+        WatchlistItem.source == "manual",
         Watchlist.user_id == current_user.id,
     ]
     if pool_type:

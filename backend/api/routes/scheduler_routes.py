@@ -253,7 +253,7 @@ async def run_task_now(
             default_wl = wl_result.scalar_one_or_none()
             if default_wl:
                 items_result = await db.execute(
-                    select(WatchlistItem).where(WatchlistItem.watchlist_id == default_wl.id)
+                    select(WatchlistItem).where(WatchlistItem.watchlist_id == default_wl.id, WatchlistItem.source == "manual")
                 )
                 all_items = items_result.scalars().all()
                 items = [i for i in all_items if (getattr(i, "pool_type", "analysis") or "analysis") == "analysis"]

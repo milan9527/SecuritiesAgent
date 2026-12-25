@@ -219,7 +219,7 @@ async def _invoke_agent_for_feishu(text: str, sender_id: str, chat_id: str) -> s
                     wl = wl_result.scalar_one_or_none()
                     if wl:
                         items_result = await db.execute(
-                            select(WatchlistItem).where(WatchlistItem.watchlist_id == wl.id)
+                            select(WatchlistItem).where(WatchlistItem.watchlist_id == wl.id, WatchlistItem.source == "manual")
                         )
                         items = items_result.scalars().all()
                         if items:

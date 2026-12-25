@@ -353,7 +353,8 @@ async def _resolve_scope_stocks(
         wls = wl_res.scalars().all()
         wl_ids = [w.id for w in wls]
         if wl_ids:
-            it_res = await db.execute(select(WatchlistItem).where(WatchlistItem.watchlist_id.in_(wl_ids)))
+            it_res = await db.execute(select(WatchlistItem).where(
+                WatchlistItem.watchlist_id.in_(wl_ids), WatchlistItem.source == "manual"))
             for it in it_res.scalars().all():
                 pool = getattr(it, "pool_type", "analysis") or "analysis"
                 if target and pool != target:

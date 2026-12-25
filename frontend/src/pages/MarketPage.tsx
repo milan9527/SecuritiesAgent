@@ -6,23 +6,15 @@ import KlineChart from '../components/KlineChart'
 import api from '../services/api'
 import toast from 'react-hot-toast'
 
-// 标签页: 分析股票池拆成 人工/AI 两部分 (AI 由交易策略控制); 去掉量化交易
-type PoolKey = 'analysis_manual' | 'analysis_ai' | 'trading' | 'simulated'
+// 自选股全部由用户人工添加
+type PoolKey = 'analysis' | 'trading' | 'simulated'
 const POOL_META: Record<PoolKey, { name: string; icon: any }> = {
-  analysis_manual: { name: '分析·人工', icon: Star },
-  analysis_ai: { name: '分析·AI', icon: BarChart3 },
+  analysis: { name: '自选股', icon: Star },
   trading: { name: '实际交易股票', icon: Wallet },
   simulated: { name: '模拟盘', icon: Briefcase },
 }
-const POOL_ORDER: PoolKey[] = ['analysis_manual', 'analysis_ai', 'trading', 'simulated']
-// 前端子池 → 后端真实池 + source 过滤
-const POOL_BACKEND: Record<PoolKey, { pool: string; source?: string }> = {
-  analysis_manual: { pool: 'analysis', source: 'manual' },
-  analysis_ai: { pool: 'analysis', source: 'ai' },
-  trading: { pool: 'trading' },
-  simulated: { pool: 'simulated' },
-}
-const STOCK_POOLS: PoolKey[] = ['analysis_manual', 'analysis_ai', 'trading']
+const POOL_ORDER: PoolKey[] = ['analysis', 'trading', 'simulated']
+const STOCK_POOLS: PoolKey[] = ['analysis', 'trading']
 const pct = (n: number) => `${n >= 0 ? '+' : ''}${(n ?? 0).toFixed(2)}%`
 
 export default function MarketPage() {
@@ -31,7 +23,7 @@ export default function MarketPage() {
   const [selectedStock, setSelectedStock] = useState<any>(null)
   const [showKline, setShowKline] = useState(false)
   const [pools, setPools] = useState<any>({})
-  const [activePool, setActivePool] = useState<PoolKey>('analysis_manual')
+  const [activePool, setActivePool] = useState<PoolKey>('analysis')
   const [defaultWlId, setDefaultWlId] = useState('')
   const [quotes, setQuotes] = useState<any[]>([])
   const [loadingQuotes, setLoadingQuotes] = useState(false)
@@ -39,6 +31,8 @@ export default function MarketPage() {
   const [indices, setIndices] = useState<any[]>([])
   const refreshTimer = useRef<any>(null)
   const navigate = useNavigate()
+  // ⭐ 加入的目标池: 实际交易标签下加入实际交易, 其余加入自选股
+  const starPool: PoolKey = activePool === 'trading' ? 'trading' : 'analysis'
 
   // 市场指数 (上证/创业板/科创50) — 默认展示, 进页面即加载
   const loadIndices = useCallback(async () => {
@@ -54,12 +48,7 @@ export default function MarketPage() {
     loadIndices()
   }, [loadIndices])
 
-  // 取某前端子池的 items (从后端真实池按 source 过滤)
-  const poolItems = useCallback((pk: PoolKey) => {
-    const { pool, source } = POOL_BACKEND[pk]
-    const items = pools[pool]?.items || []
-    return source ? items.filter((it: any) => (it.source || 'manual') === source) : items
-  }, [pools])
+  const poolItems = useCallback((pk: PoolKey) => pools[pk]?.items || [], [pools])
 
   const poolCodes = useCallback((pk: PoolKey) => {
     return poolItems(pk).map((it: any) => it.stock_code).filter(Boolean)
@@ -123,33 +112,28 @@ export default function MarketPage() {
     } catch {}
   }
 
-  // 手动加入: 人工分析池 / 实际交易 (AI池由交易策略控制, 用户不手动加); 目标后端池由 activePool 决定
   const handleAddToWatchlist = async () => {
     if (!selectedStock || !defaultWlId) { toast.error('没有自选列表'); return }
-    // AI/模拟盘 tab 下手动加 → 归入 分析·人工
-    const target: PoolKey = (activePool === 'analysis_manual' || activePool === 'trading') ? activePool : 'analysis_manual'
-    const backendPool = POOL_BACKEND[target].pool
     const code = selectedStock._search?.code || selectedStock.code?.replace(/^(sh|sz)/, '')
     const name = selectedStock._search?.name || selectedStock.name
     try {
-      await api.post(`/api/watchlist/${defaultWlId}/add`, { stock_code: code, stock_name: name, pool_type: backendPool })
-      toast.success(`${name} 已加入${POOL_META[target].name}`)
+      await api.post(`/api/watchlist/${defaultWlId}/add`, { stock_code: code, stock_name: name, pool_type: starPool })
+      toast.success(`${name} 已加入${POOL_META[starPool].name}`)
       await loadPools()
     } catch (err: any) { toast.error(err.response?.data?.detail || '添加失败') }
   }
 
   const handleRemove = async (code: string, pk: PoolKey) => {
     if (!defaultWlId) return
-    const backendPool = POOL_BACKEND[pk].pool
     try {
-      await api.delete(`/api/watchlist/${defaultWlId}/remove/${code}?pool_type=${backendPool}`)
+      await api.delete(`/api/watchlist/${defaultWlId}/remove/${code}?pool_type=${pk}`)
       toast.success('已移除')
       const raw = code.replace(/^(sh|sz)/, '')
       setQuotes(prev => prev.filter((q: any) => (q.code || '').replace(/^(sh|sz)/, '') !== raw))
       setPools((prev: any) => {
-        const p = prev[backendPool]
+        const p = prev[pk]
         if (!p) return prev
-        return { ...prev, [backendPool]: { ...p, items: (p.items || []).filter((it: any) => (it.stock_code || '').replace(/^(sh|sz)/, '') !== raw) } }
+        return { ...prev, [pk]: { ...p, items: (p.items || []).filter((it: any) => (it.stock_code || '').replace(/^(sh|sz)/, '') !== raw) } }
       })
       await loadPools()
     } catch (err: any) { toast.error(err.response?.data?.detail || '移除失败') }
@@ -164,15 +148,13 @@ export default function MarketPage() {
   }
 
   const isStockPool = STOCK_POOLS.includes(activePool)
-  // ⭐ 手动加入的目标: 人工分析池 / 实际交易; 其它 tab 默认归 分析·人工
-  const starPool: PoolKey = (activePool === 'analysis_manual' || activePool === 'trading') ? activePool : 'analysis_manual'
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white">股票行情</h1>
-          <p className="text-gray-500 text-sm mt-1">市场指数 · 实时行情 · K线图表 · 自选股 (分析/实际交易/模拟盘)</p>
+          <p className="text-gray-500 text-sm mt-1">市场指数 · 实时行情 · K线图表 · 自选股</p>
         </div>
         <div className="flex items-center gap-3">
           <Database className="w-4 h-4 text-gray-500" />
@@ -185,7 +167,7 @@ export default function MarketPage() {
 
       {/* 市场指数: 上证指数 / 创业板指 / 科创50 (默认展示, 自动刷新时一起刷新) */}
       {indices.length > 0 && (
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-3 gap-2 sm:gap-4">
           {indices.map((idx: any, i: number) => {
             const up = (idx.change_pct || 0) > 0, down = (idx.change_pct || 0) < 0
             return (
@@ -239,7 +221,7 @@ export default function MarketPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-4 md:grid-cols-8 gap-2 mb-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2 mb-4">
             {[
               { l: '今开', v: selectedStock.open?.toFixed(2) }, { l: '昨收', v: selectedStock.prev_close?.toFixed(2) },
               { l: '最高', v: selectedStock.high?.toFixed(2) }, { l: '最低', v: selectedStock.low?.toFixed(2) },
@@ -252,7 +234,7 @@ export default function MarketPage() {
             ))}
           </div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <button onClick={() => setShowKline(!showKline)} className="btn-secondary text-xs flex items-center gap-1">
               <BarChart3 className="w-3 h-3" /> {showKline ? '收起K线图' : '展开K线图表'}
             </button>
@@ -266,7 +248,7 @@ export default function MarketPage() {
         </div>
       )}
 
-      {/* 自选股 (4 pools) */}
+      {/* 自选股 / 实际交易 / 模拟盘 */}
       <div className="card">
         <div className="flex items-center justify-between mb-3 flex-wrap gap-3">
           <div className="flex flex-wrap gap-2">
@@ -322,8 +304,6 @@ export default function MarketPage() {
                         <td className="py-2.5 px-2 font-mono text-gray-400 text-xs">{rawCode}</td>
                         <td className="py-2.5 px-2 text-white font-medium">
                           {q.name}
-                          {activePool === 'analysis_ai' && <span className="ml-1.5 text-[9px] px-1 py-0.5 rounded bg-primary-500/20 text-primary-300 align-middle">AI</span>}
-                          {activePool === 'analysis_manual' && <span className="ml-1.5 text-[9px] px-1 py-0.5 rounded bg-surface-hover text-gray-500 align-middle">人工</span>}
                         </td>
                         <td className={`py-2.5 px-2 text-right font-mono ${(q.change_pct||0) > 0 ? 'stock-up' : (q.change_pct||0) < 0 ? 'stock-down' : 'text-gray-300'}`}>{q.current_price?.toFixed(2)}</td>
                         <td className={`py-2.5 px-2 text-right font-mono ${(q.change_pct||0) > 0 ? 'stock-up' : (q.change_pct||0) < 0 ? 'stock-down' : 'text-gray-300'}`}>{(q.change_pct||0) > 0 ? '+' : ''}{q.change_pct?.toFixed(2)}%</td>
@@ -346,8 +326,6 @@ export default function MarketPage() {
             <div className="text-center py-6">
               <button onClick={() => loadQuotes(poolCodes(activePool))} className="btn-primary text-sm">加载{POOL_META[activePool].name}行情</button>
             </div>
-          ) : activePool === 'analysis_ai' ? (
-            <p className="text-gray-500 text-center py-8 text-sm">分析·AI 池为空 · 由<button onClick={() => navigate('/quant')} className="text-primary-400">交易策略/量化</button>自动管理选股</p>
           ) : (
             <p className="text-gray-500 text-center py-8 text-sm">{POOL_META[activePool].name}为空，搜索股票后点击 ⭐ 加入</p>
           )
